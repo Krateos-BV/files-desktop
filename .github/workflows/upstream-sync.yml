@@ -124,7 +124,13 @@ jobs:
           # the conflicted case alike, so this fork's CI is not replaced by upstream's
           # (upstream jobs use runner labels such as ubuntu-latest-low that never run
           # here). The App token could push them; this is a choice, not a limitation.
-          git checkout --no-overlay HEAD -- .github/workflows/ 2>/dev/null || true
+          # Cleared from the index first: a plain `git checkout HEAD -- .github/workflows/`
+          # refuses, as a whole, when an unmerged path there is not in HEAD (upstream's
+          # renames, e.g. commits.yml), and its failure used to be silenced, so in a
+          # conflicted sync upstream's workflow changes went into the PR. (XEN-474)
+          git rm -r -q --cached --ignore-unmatch -- .github/workflows/
+          rm -rf .github/workflows/
+          git checkout HEAD -- .github/workflows/
           git add -A
 
           if [ "$MERGE_OK" = true ]; then
