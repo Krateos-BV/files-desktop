@@ -225,6 +225,10 @@ jobs:
               echo
               cat "$body_file"
             } >> "$GITHUB_STEP_SUMMARY"
+            # Also in the log, which the REST API serves and the summary is not.
+            echo "::group::PR body (dry run)"
+            cat "$body_file"
+            echo "::endgroup::"
           fi
 
       - name: Open PR
