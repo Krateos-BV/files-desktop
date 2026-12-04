@@ -986,6 +986,9 @@ void Application::setupLogging()
                           << "locale:" << QLocale::system().name()
                           << "ui_lang:" << property("ui_lang")
                           << "version:" << _theme->version()
+#if defined(XENIA_RELEASE_VERSION)
+                          << "xenia_release:" << XENIA_RELEASE_VERSION // XEN-471
+#endif
                           << "os:" << Utility::platformName()
                           << "platform:" << QApplication::platformName();
     qCInfo(lcApplication) << "Arguments:" << qApp->arguments();
@@ -1176,7 +1179,13 @@ void Application::showHelp()
     QTextStream stream(&helpText);
     stream << _theme->appName()
            << QLatin1String(" version ")
+#if defined(XENIA_RELEASE_VERSION)
+           // XEN-471: name the Xenia release first, the client version after it.
+           << QLatin1String(XENIA_RELEASE_VERSION " (client ")
+           << _theme->version() << QLatin1String(")") << Qt::endl;
+#else
            << _theme->version() << Qt::endl;
+#endif
 
     stream << QLatin1String("File synchronisation desktop utility.") << Qt::endl
            << Qt::endl
