@@ -410,6 +410,15 @@ DISABLED_WORKFLOWS = {
 }
 
 
+# Only a positive guard to upstream's repository makes the job unreachable
+# here. "github.repository != 'nextcloud/desktop'" mentions the same names but
+# does the opposite: the job runs in every fork, so it must not count.
+GUARD_RE = re.compile(
+    r"""github\.repository\s*==\s*['"]nextcloud/[A-Za-z0-9._-]+['"]"""
+    r"""|github\.repository_owner\s*==\s*['"]nextcloud['"]"""
+)
+
+
 def job_blocks(lines: list[str]) -> list[tuple[int, int]]:
     """(start, end) line indexes of each job under the top-level jobs: key."""
     try:
@@ -454,8 +463,7 @@ def check_runner_label(repo: Repo, res: Result) -> None:
             guarded = False
             if block:
                 body = lines[block[0]:block[1]]
-                guarded = any(re.match(r"^\s*if:", l) and "github.repository" in l
-                              and "nextcloud/" in l for l in body)
+                guarded = any(re.match(r"^\s*if:", l) and GUARD_RE.search(l) for l in body)
             if not guarded:
                 res.fail(rule, f"unguarded job uses runner label {DEAD_LABEL}, which never gets "
                                "a runner here. Use ubuntu-latest, guard the job to "
@@ -531,6 +539,9 @@ jobs:
 """
 
 
+NEGATED_GUARD_WF = GUARDED_WF.replace("==", "!=").replace("upstream-guarded", "upstream-negated")
+
+
 def self_test(root: str) -> int:
     base = Repo(root)
     C = CMAKE_FILE
@@ -589,6 +600,8 @@ def self_test(root: str) -> int:
          lambda: {RELEASE_VERSION_FILE: "35.0.50\n"}),
         ("new unguarded workflow on ubuntu-latest-low", "dead-runner-label",
          lambda: {".github/workflows/upstream-new.yml": UNGUARDED_WF}),
+        ("job on ubuntu-latest-low behind a negated guard (!=)", "dead-runner-label",
+         lambda: {".github/workflows/upstream-negated.yml": NEGATED_GUARD_WF}),
     ]
     failures = 0
 
