@@ -152,7 +152,6 @@ public struct FileProviderLogger: Sendable {
 
         Task {
             defer { Self.pendingProblemWrites.withLock { $0 -= 1 } }
-            try? await Task.sleep(for: .milliseconds(50)) // XEN-462 TEMPORARY: widen the race window
             writeToUnifiedLoggingSystem(level: .error, message: message, details: details, file: file, function: function, line: line)
             await log.write(category: category, level: .error, message: message, details: details, file: file, function: function, line: line)
         }
@@ -173,7 +172,6 @@ public struct FileProviderLogger: Sendable {
 
         Task {
             defer { Self.pendingProblemWrites.withLock { $0 -= 1 } }
-            try? await Task.sleep(for: .milliseconds(50)) // XEN-462 TEMPORARY: widen the race window
             writeToUnifiedLoggingSystem(level: .fault, message: message, details: details, file: file, function: function, line: line)
             await log.write(category: category, level: .fault, message: message, details: details, file: file, function: function, line: line)
         }
