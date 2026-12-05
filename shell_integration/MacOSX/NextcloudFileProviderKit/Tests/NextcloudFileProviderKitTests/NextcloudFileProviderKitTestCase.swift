@@ -53,6 +53,9 @@ class NextcloudFileProviderKitTestCase: XCTestCase {
     ///
     override func setUp() async throws {
         try await super.setUp()
+        // Errors and faults are recorded from unstructured tasks. Let whatever an earlier test left in
+        // flight land now, before `setUp()` resets the recorder, instead of during this test (XEN-462).
+        await FileProviderLogger.waitForPendingProblemWrites()
         await InsufficientQuotaReporter.resetSummaryDedupForTesting()
         // Tests reuse accounts while advertising different server capabilities.
         await RetrievedCapabilitiesActor.shared.reset()
@@ -61,6 +64,13 @@ class NextcloudFileProviderKitTestCase: XCTestCase {
     override func setUp() {
         super.setUp()
         FileProviderLogProblemRecorder.reset()
+
+        // Teardown blocks run before `tearDown()`, so every error this test logged is recorded by the
+        // time `tearDown()` checks for them, rather than spilling into the next test (XEN-462).
+        addTeardownBlock {
+            let settled = await FileProviderLogger.waitForPendingProblemWrites()
+            XCTAssertTrue(settled, "Logged errors were still being written when the test ended.")
+        }
     }
 
     override func tearDown() {
