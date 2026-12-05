@@ -5,7 +5,6 @@
  */
 
 #include "vfs_openvfs.h"
-// XEN-414 clang-tidy coverage probe: verification only, reverted in the next commit.
 
 #include "account.h"
 #include "common/path.h"
