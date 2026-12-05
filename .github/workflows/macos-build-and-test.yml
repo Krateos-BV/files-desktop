@@ -130,33 +130,3 @@ jobs:
           # regression rather than the known race).
           ctest --output-on-failure --output-junit testResult.xml -E '^PermissionsTest$'
           ctest --output-on-failure --output-junit testResult-permissions.xml -R '^PermissionsTest$' --repeat until-pass:3
-
-      # TEMPORARY (XEN-412): flake-rate measurement for TestUnifiedSearchListmodel. Removed
-      # again before this pull request merges. Runs the test binary repeatedly on the unchanged
-      # build and counts red runs; -vs logs signal emissions so a red run shows its sequence.
-      - name: "XEN-412 flake rate: UnifiedSearchListmodelTest (temporary)"
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        env:
-          ITERATIONS: '60'
-        run: |
-          cd ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}/build/nextcloud-client/work/build
-          bin=$(find . -type f -name UnifiedSearchListmodelTest -perm -u+x | head -1)
-          echo "binary: $bin"
-          mkdir -p "$RUNNER_TEMP/xen412"
-          red=0
-          for run in $(seq 1 "$ITERATIONS"); do
-            log="$RUNNER_TEMP/xen412/run-$run.log"
-            if "$bin" -vs > "$log" 2>&1; then
-              echo "run $run: green"
-            else
-              red=$((red + 1))
-              echo "run $run: RED"
-              grep -E '^(FAIL!|   Loc:)' "$log" | sed 's/^/          /'
-              # Signal sequence inside the failing function, for the root cause.
-              awk '/testSetSearchTermStartStopSearch\(\)/{p=1} p && /^(Signal|FAIL!|PASS)/{print "          " $0} /^PASS.*testSearchTermNotifiesProgress/{exit}' "$log" | grep -E 'isSearchInProgressChanged|providersChanged|providersReady|FAIL' | head -20
-            fi
-          done
-          echo "XEN-412 flake rate: $red red of $ITERATIONS runs (buildFileProviderModule=${{ inputs.buildFileProviderModule }})"
-          test "$red" -eq 0
