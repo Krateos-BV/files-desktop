@@ -157,7 +157,7 @@ UriSchemeHandler::ParsedUri UriSchemeHandler::parseUri(const QUrl &url)
 
     const auto path = url.path(QUrl::FullyDecoded);
     if (!path.startsWith(QLatin1String(loginServerPathPrefix))) {
-        result.error = QStringLiteral("The login URL must use the nc://login/server:{server} path.");
+        result.error = QStringLiteral("The login URL must use the " APPLICATION_URI_HANDLER_SCHEME "://login/server:{server} path.");
         return result;
     }
 
