@@ -48,10 +48,12 @@ jobs:
 
       # A guard that cannot fail is worse than no guard (XNT-197). The
       # self-test plants each forbidden pattern on top of this tree and
-      # requires the matching rule to fire, and requires the tree as checked
-      # out to pass, before any clean result below is believed.
+      # requires the matching rule to fire. Either step failing fails the job.
       - name: Self-test the rules
         run: python3 .github/xenia/rebrand-guard.py --self-test
 
       - name: Check the tree for rebrand regressions
+        # Runs even if the self-test failed, so a red run always lists the
+        # actual regressions as annotations.
+        if: ${{ !cancelled() }}
         run: python3 .github/xenia/rebrand-guard.py
