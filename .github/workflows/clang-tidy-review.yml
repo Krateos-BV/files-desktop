@@ -15,9 +15,28 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
           fetch-depth: 2
+    - name: Build OpenVFS for the openvfs VFS plugin
+      # XEN-414: the container has no OpenVFS, so without this the openvfs plugin is not built,
+      # has no compile command and gets no clang-tidy review. Build it at the commit the AppImage
+      # pins (admin/linux/build-appimage.sh) so both use the same OpenVFS headers.
+      run: |
+        OPENVFS_COMMIT_SHA=$(grep -oP 'OPENVFS_COMMIT_SHA:"\K[0-9a-f]{40}' admin/linux/build-appimage.sh)
+        test -n "${OPENVFS_COMMIT_SHA}"
+        echo "OpenVFS commit: ${OPENVFS_COMMIT_SHA}"
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libfuse3-dev fuse3 nlohmann-json3-dev extra-cmake-modules
+        git init -q /tmp/openvfs
+        git -C /tmp/openvfs fetch -q --depth 1 https://github.com/opencloud-eu/openvfs.git "${OPENVFS_COMMIT_SHA}"
+        git -C /tmp/openvfs checkout -q FETCH_HEAD
+        cmake -G Ninja -S /tmp/openvfs -B /tmp/openvfs/build -DCMAKE_INSTALL_PREFIX=/opt/openvfs -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+        cmake --build /tmp/openvfs/build
+        cmake --install /tmp/openvfs/build
     - name: Prepare compile_commands.json
       run: |
-        cmake -G Ninja -B build -DQT_MAJOR_VERSION=6 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_UPDATER=ON -DBUILD_TESTING=1
+        cmake -G Ninja -B build -DQT_MAJOR_VERSION=6 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_UPDATER=ON -DBUILD_TESTING=1 -DCMAKE_PREFIX_PATH=/opt/openvfs
+        # Fail loudly if the openvfs plugin drops out of the build again: clang-tidy-diff would
+        # otherwise report a pass for its sources without checking them.
+        grep -q 'src/libsync/vfs/openvfs/vfs_openvfs.cpp' build/compile_commands.json
         cd build && ninja
     - name: Create results directory
       run: |
@@ -30,9 +49,7 @@ jobs:
         # Windows-only cfapi VFS sources need windows.h/ntstatus.h, which this Linux container lacks.
         # libcloudproviders sources are not built here (no libcloudproviders in the container), so
         # they have no compile command and fail on glib.h (XEN-324, upstream d33ca1e touched one).
-        # The OpenVFS plugin is not built here either (OpenVFS is not in the container: cmake lists it
-        # under OPTIONAL packages not found), so its sources fail on openvfs/openvfs.h (XEN-372).
-        /usr/bin/git diff -U0 HEAD^ -- ':(exclude)test/macOS/*' ':(exclude)test/systraysynccontroltesthelper.h' ':(exclude)*macOS*' ':(exclude)src/libsync/vfs/cfapi/*' ':(exclude)test/testsynccfapi.cpp' ':(exclude)src/gui/cloudproviders/*' ':(exclude)src/libsync/vfs/openvfs/*' | clang-tidy-diff-21.py -checks='-*,modernize-use-auto,modernize-use-using,modernize-use-nodiscard,modernize-use-nullptr,modernize-use-override,cppcoreguidelines-pro-type-static-cast-downcast' -p1 -path build -regex '^(?!.*/macOS/)(?!.*/MacOSX/).*\.(cpp|cc|cxx|c|h|hpp|hxx)$' -export-fixes clang-tidy-result/fixes.yml
+        /usr/bin/git diff -U0 HEAD^ -- ':(exclude)test/macOS/*' ':(exclude)test/systraysynccontroltesthelper.h' ':(exclude)*macOS*' ':(exclude)src/libsync/vfs/cfapi/*' ':(exclude)test/testsynccfapi.cpp' ':(exclude)src/gui/cloudproviders/*' | clang-tidy-diff-21.py -checks='-*,modernize-use-auto,modernize-use-using,modernize-use-nodiscard,modernize-use-nullptr,modernize-use-override,cppcoreguidelines-pro-type-static-cast-downcast' -p1 -path build -regex '^(?!.*/macOS/)(?!.*/MacOSX/).*\.(cpp|cc|cxx|c|h|hpp|hxx)$' -export-fixes clang-tidy-result/fixes.yml
     - name: Run clang-tidy-pr-comments action
       uses: platisd/clang-tidy-pr-comments@28cfb84edafa771c044bde7e4a2a3fae57463818 # v1.6.1 # >1.4.3 switches to composite method w/ a forced python version and breaks things: https://github.com/actions/setup-python/issues/871
       with:
