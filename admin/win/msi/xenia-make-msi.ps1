@@ -182,18 +182,21 @@ if (Test-Path $releaseFile) {
 # ignores the transform otherwise), and that applying it really changes the
 # welcome dialog text. Keep this list in step with languages_to_id in make-msi.bat.in.
 $expectedLanguages = [ordered]@{ '1031' = 'de-de'; '1036' = 'fr-fr'; '1040' = 'it-it'; '3082' = 'es-es'; '1043' = 'nl-nl'; '1032' = 'el-gr' }
-$storages = @(Get-MsiRows $msi[0].FullName 'SELECT `Name` FROM `_Storages`' | ForEach-Object { $_[0] })
+# Assign first: Get-MsiRows returns its rows wrapped in one array (see $fileRows above).
+$storageRows = Get-MsiRows $msi[0].FullName 'SELECT `Name` FROM `_Storages`'
+$storages = @($storageRows | ForEach-Object { $_[0] })
 Write-Host ":: MSI embedded transforms: $($storages -join ', ')"
 $installer = New-Object -ComObject WindowsInstaller.Installer
-$roDb = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($msi[0].FullName, 0))
-$summary = $roDb.GetType().InvokeMember('SummaryInformation', 'GetProperty', $null, $roDb, @(0))
-$template = [string] $summary.GetType().InvokeMember('Property', 'GetProperty', $null, $summary, @(7))
+$roDb = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, [object[]] @([string] $msi[0].FullName, [int] 0))
+$summary = $roDb.GetType().InvokeMember('SummaryInformation', 'GetProperty', $null, $roDb, [object[]] @([int] 0))
+$template = [string] $summary.GetType().InvokeMember('Property', 'GetProperty', $null, $summary, [object[]] @([int] 7))
 $summary = $null; $roDb = $null
 Write-Host ":: MSI Template: $template"
 $templateIds = @((($template -split ';', 2)[-1]) -split ',')
 if ($templateIds[0] -ne '1033') { $problems += "Template '$template' does not start with the base language 1033" }
 $welcomeQuery = 'SELECT `Text` FROM `Control` WHERE `Dialog_`=''WelcomeDlg'' AND `Control`=''Title'''
-$englishWelcome = (Get-MsiRows $msi[0].FullName $welcomeQuery)[0][0]
+$welcomeRows = Get-MsiRows $msi[0].FullName $welcomeQuery
+$englishWelcome = $welcomeRows[0][0]
 Write-Host ("   {0,-6} {1}" -f 'en-us', $englishWelcome)
 foreach ($id in $expectedLanguages.Keys) {
     $culture = $expectedLanguages[$id]
@@ -202,13 +205,15 @@ foreach ($id in $expectedLanguages.Keys) {
     # Apply the transform that was built for this culture to a scratch copy and read
     # the welcome title back. The embedded storage is a copy of the same .mst.
     # 32 = msiTransformErrorChangeCodePage: el-gr is built with codepage 1253.
-    $mst = Join-Path $work "$culture.mst"
+    # [string]: Join-Path output reaches COM wrapped and InvokeMember rejects it
+    # with DISP_E_TYPEMISMATCH.
+    [string] $mst = Join-Path $work "$culture.mst"
     if (-not (Test-Path $mst)) { $problems += "transform file $culture.mst missing"; continue }
-    $scratch = Join-Path $env:RUNNER_TEMP "msi-lang-$culture.msi"
+    [string] $scratch = Join-Path $env:RUNNER_TEMP "msi-lang-$culture.msi"
     Copy-Item $msi[0].FullName $scratch -Force
-    $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($scratch, 1))
-    $db.GetType().InvokeMember('ApplyTransform', 'InvokeMethod', $null, $db, @($mst, 32)) | Out-Null
-    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @($welcomeQuery))
+    $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, [object[]] @($scratch, [int] 1))
+    $db.GetType().InvokeMember('ApplyTransform', 'InvokeMethod', $null, $db, [object[]] @($mst, [int] 32)) | Out-Null
+    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, [object[]] @([string] $welcomeQuery))
     $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
     $rec = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
     $text = [string] $rec.GetType().InvokeMember('StringData', 'GetProperty', $null, $rec, [object[]] @([int] 1))
