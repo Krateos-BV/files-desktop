@@ -46,6 +46,29 @@ jobs:
     - name: Build once
       run: xcodebuild build-for-testing -scheme NextcloudFileProviderKit-Package -destination "platform=macOS,name=My Mac"
 
+    # XEN-462 TEMPORARY measurement step, removed again before merge. Runs only
+    # ChunkUploadCleanupTests through the built test bundle many times and prints the failure
+    # messages, which the per-suite loop below does not keep.
+    - name: XEN-462 stress ChunkUploadCleanupTests
+      env:
+        CLASS_RUNS: '300'
+      run: |
+        bundle=$(ls -td "$HOME"/Library/Developer/Xcode/DerivedData/NextcloudFileProviderKit-*/Build/Products/Debug/NextcloudFileProviderKitTests.xctest | head -1)
+        products=$(dirname "$bundle")
+        echo "bundle: $bundle"
+        mkdir -p "$RUNNER_TEMP/stress"
+        red=0
+        for run in $(seq 1 "$CLASS_RUNS"); do
+          if ! DYLD_FRAMEWORK_PATH="$products:$products/PackageFrameworks" DYLD_LIBRARY_PATH="$products" \
+              xcrun xctest -XCTest NextcloudFileProviderKitTests.ChunkUploadCleanupTests "$bundle" > "$RUNNER_TEMP/stress/run-$run.log" 2>&1; then
+            red=$((red + 1))
+            echo "class run $run: RED"
+            grep -E "error: |Test Case .* failed|Production code logged|\[error\]|\[fault\]" "$RUNNER_TEMP/stress/run-$run.log" | head -20
+          fi
+        done
+        echo "run 1 log tail:"; tail -5 "$RUNNER_TEMP/stress/run-1.log"
+        echo "XEN-462 stress: $red of $CLASS_RUNS class runs red on $GITHUB_SHA"
+
     - name: Run the suite repeatedly
       id: runs
       env:
