@@ -4,10 +4,11 @@
 """Self-test for xenia_resolve.py (XEN-475).
 
 Synthetic cases run in throwaway repositories. The replay case re-runs the real
-XEN-324 upstream merge (f3cf003, 92 conflicted files) and checks that every file
-a rule covers comes out exactly as the human resolution committed it, and that
-nothing else is touched. It needs the repository's history and is skipped,
-loudly, when the commits are not present (set XENIA_RESOLVE_REQUIRE_REPLAY=1 to
+XEN-324 upstream merge (f3cf003, 18 conflicted files, README.md the only one a
+rule covers) and checks that the covered file comes out exactly as the human
+resolution committed it, and that nothing else is touched. It needs the full
+history (a shallow clone has no merge base and yields different conflicts) and
+is skipped, loudly, when that is missing (set XENIA_RESOLVE_REQUIRE_REPLAY=1 to
 make that a failure, as CI does).
 """
 
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import unittest
 
+sys.dont_write_bytecode = True  # no __pycache__ next to the script
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "xenia_resolve.py")
 RULES = os.path.join(HERE, "resolve-rules.json")
@@ -213,15 +215,16 @@ def have_commit(root, rev):
 
 
 class ReplayXen324Test(unittest.TestCase):
-    """Replays the real conflicted sync merge f3cf003 (XEN-324, 92 conflicted files)."""
+    """Replays the real conflicted sync merge f3cf003 (XEN-324, 18 conflicted files)."""
 
     def test_replay(self):
         root = repo_root()
         present = root and all(have_commit(root, r) for r in (REPLAY_MERGE, REPLAY_MERGE + "^1", REPLAY_MERGE + "^2"))
-        if not present:
+        shallow = root and run(root, "git", "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+        if not present or shallow:
             if os.environ.get("XENIA_RESOLVE_REQUIRE_REPLAY") == "1":
-                self.fail(f"replay commit {REPLAY_MERGE} and its parents are not in this clone")
-            self.skipTest(f"replay commit {REPLAY_MERGE} not in this clone (needs full history)")
+                self.fail(f"replay needs full history: commit {REPLAY_MERGE} and parents present, clone not shallow")
+            self.skipTest(f"replay needs full history (commit {REPLAY_MERGE} and parents, not shallow)")
         work = tempfile.mkdtemp(prefix="xenia-replay-")
         try:
             run(root, "git", "worktree", "add", "-q", "--detach", work, REPLAY_MERGE + "^1")
@@ -230,7 +233,7 @@ class ReplayXen324Test(unittest.TestCase):
             merged = run(work, "git", "merge", "--no-commit", "--no-ff", REPLAY_MERGE + "^2", check=False)
             self.assertNotEqual(merged.returncode, 0, "the replayed merge should conflict")
             before = set(run(work, "git", "diff", "--name-only", "--diff-filter=U").stdout.split("\n")) - {""}
-            self.assertEqual(len(before), 92)
+            self.assertEqual(len(before), 18)
 
             result = run(work, sys.executable, SCRIPT, "--rules", RULES, check=False)
             self.assertEqual(result.returncode, xenia_resolve.EXIT_LEFT_FOR_HUMAN, result.stderr)
@@ -240,9 +243,8 @@ class ReplayXen324Test(unittest.TestCase):
             rules = xenia_resolve.load_rules(RULES)
             covered = {p for p in before if xenia_resolve.match_rule(rules, p)[0] is not None}
             self.assertEqual(resolved, covered, "exactly the rule-covered paths are resolved")
-            self.assertIn("README.md", resolved)
-            self.assertEqual(len([p for p in resolved if p.startswith("translations/")]), 53)
-            self.assertEqual(len(after), 92 - len(resolved))
+            self.assertEqual(resolved, {"README.md"})
+            self.assertEqual(len(after), 17)
 
             # Each resolved file matches what the human committed in f3cf003.
             for path in sorted(resolved):
