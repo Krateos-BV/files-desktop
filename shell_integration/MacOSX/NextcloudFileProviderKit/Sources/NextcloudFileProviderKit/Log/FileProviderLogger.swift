@@ -37,6 +37,35 @@ public struct FileProviderLogger: Sendable {
     let logger: Logger
 
     ///
+    /// How many `.error` and `.fault` messages have been dispatched but not yet handed to ``log``.
+    ///
+    /// Those messages are written from an unstructured `Task`, so they land some time after the call returns. A test harness that
+    /// fails a test on logged errors has to wait for them, or a message logged near the end of one test is recorded during the next
+    /// one and fails a test which logged nothing (XEN-462).
+    ///
+    private static let pendingProblemWrites = OSAllocatedUnfairLock(initialState: 0)
+
+    ///
+    /// Wait until every `.error` and `.fault` message dispatched so far has been handed to its log, or until `timeout` passes.
+    ///
+    /// - Returns: `false` when messages were still pending at the timeout.
+    ///
+    @discardableResult
+    public static func waitForPendingProblemWrites(timeout: Duration = .seconds(10)) async -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+
+        while pendingProblemWrites.withLock({ $0 }) > 0 {
+            guard ContinuousClock.now < deadline else {
+                return false
+            }
+
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+
+        return true
+    }
+
+    ///
     /// Create a new logger which is supposed to be used by individual types and their instances.
     ///
     public init(category: String, log: any FileProviderLogging) {
@@ -119,7 +148,10 @@ public struct FileProviderLogger: Sendable {
     ///     - line: Implementations should have `#line` as the default value for this.
     ///
     public func error(_ message: String, _ details: [FileProviderLogDetailKey: (any Sendable)?] = [:], file: StaticString = #filePath, function: StaticString = #function, line: UInt = #line) {
+        Self.pendingProblemWrites.withLock { $0 += 1 }
+
         Task {
+            defer { Self.pendingProblemWrites.withLock { $0 -= 1 } }
             try? await Task.sleep(for: .milliseconds(50)) // XEN-462 TEMPORARY: widen the race window
             writeToUnifiedLoggingSystem(level: .error, message: message, details: details, file: file, function: function, line: line)
             await log.write(category: category, level: .error, message: message, details: details, file: file, function: function, line: line)
@@ -137,7 +169,10 @@ public struct FileProviderLogger: Sendable {
     ///     - line: Implementations should have `#line` as the default value for this.
     ///
     public func fault(_ message: String, _ details: [FileProviderLogDetailKey: (any Sendable)?] = [:], file: StaticString = #filePath, function: StaticString = #function, line: UInt = #line) {
+        Self.pendingProblemWrites.withLock { $0 += 1 }
+
         Task {
+            defer { Self.pendingProblemWrites.withLock { $0 -= 1 } }
             try? await Task.sleep(for: .milliseconds(50)) // XEN-462 TEMPORARY: widen the race window
             writeToUnifiedLoggingSystem(level: .fault, message: message, details: details, file: file, function: function, line: line)
             await log.write(category: category, level: .fault, message: message, details: details, file: file, function: function, line: line)
