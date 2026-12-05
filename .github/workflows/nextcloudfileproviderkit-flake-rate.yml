@@ -52,12 +52,19 @@ jobs:
     - name: XEN-462 stress ChunkUploadCleanupTests
       env:
         CLASS_RUNS: '300'
+        LOAD: '1'
       run: |
         bundle=$(ls -td "$HOME"/Library/Developer/Xcode/DerivedData/NextcloudFileProviderKit-*/Build/Products/Debug/NextcloudFileProviderKitTests.xctest | head -1)
         products=$(dirname "$bundle")
         echo "bundle: $bundle"
         mkdir -p "$RUNNER_TEMP/stress"
         red=0
+        # Second pass under CPU load: the full suite keeps the cooperative pool busy, which an
+        # isolated class run does not (0 of 300 red without load on 24b6b44).
+        if [ "${LOAD:-0}" = 1 ]; then
+          for i in $(seq 1 $(( $(sysctl -n hw.ncpu) * 2 ))); do (yes > /dev/null &) ; done
+          echo "load: $(( $(sysctl -n hw.ncpu) * 2 )) busy loops"
+        fi
         for run in $(seq 1 "$CLASS_RUNS"); do
           if ! DYLD_FRAMEWORK_PATH="$products:$products/PackageFrameworks" DYLD_LIBRARY_PATH="$products" \
               xcrun xctest -XCTest NextcloudFileProviderKitTests.ChunkUploadCleanupTests "$bundle" > "$RUNNER_TEMP/stress/run-$run.log" 2>&1; then
@@ -67,7 +74,8 @@ jobs:
           fi
         done
         echo "run 1 log tail:"; tail -5 "$RUNNER_TEMP/stress/run-1.log"
-        echo "XEN-462 stress: $red of $CLASS_RUNS class runs red on $GITHUB_SHA"
+        echo "XEN-462 stress (load=${LOAD:-0}): $red of $CLASS_RUNS class runs red on $GITHUB_SHA"
+        pkill yes || true
 
     - name: Run the suite repeatedly
       id: runs
