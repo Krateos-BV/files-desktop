@@ -1,5 +1,5 @@
 {
-  "originHash" : "f187ddb18325fdc3da2587e67602231ed969446184b96f2f464bf3a45294dd35",
+  "originHash" : "1b6ca6d82aa0dd1e218ff176e0ef96365963223d7b3cd167b5ea3f02dfafbcbc",
   "pins" : [
     {
       "identity" : "alamofire",
@@ -20,6 +20,15 @@
       }
     },
     {
+      "identity" : "grdb.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/groue/GRDB.swift.git",
+      "state" : {
+        "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
+        "version" : "7.12.1"
+      }
+    },
+    {
       "identity" : "nextcloudcapabilitieskit",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/nextcloud/NextcloudCapabilitiesKit.git",
@@ -33,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/nextcloud/NextcloudKit",
       "state" : {
-        "revision" : "15145557690e8655227583b1461e5c45df9a6c1e",
-        "version" : "7.6.0"
+        "revision" : "5bc34cee0af5f1da1326dbbdd5be69de8fbc3f03",
+        "version" : "7.7.1"
       }
     },
     {
