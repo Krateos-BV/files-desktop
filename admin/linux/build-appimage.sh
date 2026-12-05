@@ -86,9 +86,25 @@ DESKTOP_FILE=$(ls /app/usr/share/applications/*.desktop)
 ICON_FILE=$(bash "${DESKTOP_CLIENT_ROOT}/admin/linux/resolve-appimage-icon.sh" "${DESKTOP_FILE}")
 OPENVFS_VFS_PLUGIN=$(ls /app/usr/lib64/*sync_vfs_openvfs.so)
 
+# Packaging tools are pinned to fixed release tags and verified by SHA256,
+# so a rolling upstream rebuild cannot change our build (XEN-322).
+# Bump a tool on purpose, in its own PR: change the tag and the checksum together.
+LINUXDEPLOY_TAG=1-alpha-20251107-1
+LINUXDEPLOY_SHA256=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+LINUXDEPLOY_PLUGIN_QT_TAG=1-alpha-20250213-1
+LINUXDEPLOY_PLUGIN_QT_SHA256=15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724
+APPIMAGETOOL_TAG=1.9.1
+APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+
+# fetch_pinned <output file> <url> <sha256>
+fetch_pinned() {
+    wget -O "$1" --ca-directory=/etc/ssl/certs "$2"
+    echo "$3  $1" | sha256sum -c -
+}
+
 # Use linuxdeploy to deploy
 export APPIMAGE_NAME=linuxdeploy-x86_64.AppImage
-wget -O ${APPIMAGE_NAME} --ca-directory=/etc/ssl/certs -c "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
+fetch_pinned ${APPIMAGE_NAME} "https://github.com/linuxdeploy/linuxdeploy/releases/download/${LINUXDEPLOY_TAG}/linuxdeploy-x86_64.AppImage" ${LINUXDEPLOY_SHA256}
 chmod a+x ${APPIMAGE_NAME}
 ./${APPIMAGE_NAME} --appimage-extract
 rm ./${APPIMAGE_NAME}
@@ -104,7 +120,7 @@ cp /root/linux-gcc-x86_64/etc/xdg/openvfs/config.json AppDir/usr/etc/xdg/openvfs
 
 # Use linuxdeploy-plugin-qt to deploy qt dependencies
 export APPIMAGE_NAME=linuxdeploy-plugin-qt-x86_64.AppImage
-wget -O ${APPIMAGE_NAME} --ca-directory=/etc/ssl/certs -c "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage"
+fetch_pinned ${APPIMAGE_NAME} "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/${LINUXDEPLOY_PLUGIN_QT_TAG}/linuxdeploy-plugin-qt-x86_64.AppImage" ${LINUXDEPLOY_PLUGIN_QT_SHA256}
 chmod a+x ${APPIMAGE_NAME}
 ./${APPIMAGE_NAME} --appimage-extract
 rm ./${APPIMAGE_NAME}
@@ -123,7 +139,7 @@ export QML_SOURCES_PATHS=${DESKTOP_CLIENT_ROOT}/src/gui
 
 # Workaround issue #103 and #7231
 export APPIMAGETOOL=appimagetool-x86_64.AppImage
-wget -O ${APPIMAGETOOL} --ca-directory=/etc/ssl/certs -c https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+fetch_pinned ${APPIMAGETOOL} "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_TAG}/appimagetool-x86_64.AppImage" ${APPIMAGETOOL_SHA256}
 chmod a+x ${APPIMAGETOOL}
 rm -rf ./squashfs-root
 ./${APPIMAGETOOL} --appimage-extract
