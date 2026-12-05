@@ -1,8 +1,0 @@
-# XEN-476 negative control: planted on purpose, reverted in the next commit.
-name: XEN-476 negative control
-on: workflow_dispatch
-jobs:
-  lint:
-    runs-on: ubuntu-latest-low
-    steps:
-      - run: true

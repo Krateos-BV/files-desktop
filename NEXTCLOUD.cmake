@@ -24,7 +24,7 @@ set( APPLICATION_VENDOR     "XeniaCloud" )
 # APPLICATION_UPDATE_URL unconditionally, and config.h.in drops the define entirely
 # when the value is empty. The placeholder host is not live yet; it must not be
 # pointed at a working channel until that channel serves signed artifacts.
-set( APPLICATION_UPDATE_URL "https://updates.nextcloud.org/client/" CACHE STRING "URL for updater" )
+set( APPLICATION_UPDATE_URL "https://updates.xeniacloud.eu/client/" CACHE STRING "URL for updater" )
 set( APPLICATION_HELP_URL   "https://xeniacloud.eu" CACHE STRING "URL for the help menu" )
 
 # Default macOS builds (Nextcloud + NextcloudDev) use the Icon Composer (.icon)
@@ -86,13 +86,13 @@ endif()
 set( APPLICATION_ICON_SET   "SVG" )
 set( APPLICATION_SERVER_URL "https://portal.xeniacloud.eu" CACHE STRING "URL for the server to use. If entered, the UI field will be pre-filled with it" )
 set( APPLICATION_SERVER_URL_ENFORCE ON ) # If set and APPLICATION_SERVER_URL is defined, the server can only connect to the pre-defined URL
-set( APPLICATION_REV_DOMAIN "com.nextcloud.desktopclient" )
+set( APPLICATION_REV_DOMAIN "eu.xeniacloud.desktopclient" )
 # XEN-345: login window. Sign up opens the Xenia enrollment flow in Authentik instead of
 # nextcloud.com, and the Self-host button (docs.nextcloud.com install guide) is not shown.
 # Plain variables, not CACHE entries, so a reused build directory with upstream's cached
 # defaults cannot bring the nextcloud.com links back.
-set( APPLICATION_SIGNUP_URL "https://nextcloud.com/sign-up/" )
-set( WIZARD_HIDE_SELF_HOST_BUTTON OFF )
+set( APPLICATION_SIGNUP_URL "https://auth.xeniacloud.eu/if/flow/xenia-enrollment/" )
+set( WIZARD_HIDE_SELF_HOST_BUTTON ON )
 set( APPLICATION_REV_DOMAIN_DBUS "desktopclient.xeniacloud.eu" )
 # XEN-143: Krateos B.V.'s Apple team, the one that holds the Developer ID certificate.
 # Upstream's NKUJUXUJ3B is Nextcloud GmbH's team; the release workflow refuses to sign
@@ -135,7 +135,7 @@ option( BUILD_UPDATER "Build updater" OFF )
 # the tag (without "v") to xenia-release-version.txt before building. Without the
 # file, as in every dev and CI build, the check stays off.
 option( XENIA_UPDATE_CHECK "Check GitHub releases for a newer Xenia Files" ON )
-set( XENIA_UPDATE_REPOSITORY "nextcloud/desktop" CACHE STRING "GitHub repository whose releases the update check reads" )
+set( XENIA_UPDATE_REPOSITORY "Krateos-BV/files-desktop" CACHE STRING "GitHub repository whose releases the update check reads" )
 unset( XENIA_RELEASE_VERSION )
 if( EXISTS "${CMAKE_CURRENT_LIST_DIR}/xenia-release-version.txt" )
     file( STRINGS "${CMAKE_CURRENT_LIST_DIR}/xenia-release-version.txt" XENIA_RELEASE_VERSION LIMIT_COUNT 1 )
