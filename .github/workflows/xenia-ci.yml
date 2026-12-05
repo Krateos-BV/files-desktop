@@ -221,6 +221,8 @@ jobs:
 
       # XEN-304: install the MSI on this x64 runner, check registration and
       # that the x64 shell extensions load, then uninstall and check cleanup.
+      # XEN-472: seed-nc first puts a stand-in Nextcloud nc:// handler in place,
+      # which must survive both the install and the uninstall.
       # (Upgrade between two builds is covered by admin/win/msi/vmtest.)
       - name: Install test of the MSI
         shell: powershell
@@ -230,6 +232,7 @@ jobs:
           $msi = "${{ steps.msi.outputs.msi }}"
           $failed = $false
           foreach ($step in @(
+              @{ Tag = 'seed-nc';   Args = @('-Phase', 'seed-nc') },
               @{ Tag = 'install';   Args = @('-Phase', 'install', '-Msi', $msi) },
               @{ Tag = 'verify';    Args = @('-Phase', 'verify') },
               @{ Tag = 'comload';   Args = @('-Phase', 'comload') },

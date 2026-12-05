@@ -18,6 +18,11 @@ endif()
 
 set( APPLICATION_CONFIG_NAME "${APPLICATION_EXECUTABLE}" )
 set( APPLICATION_DOMAIN     "xeniacloud.eu" )
+# XEN-472: own URL scheme instead of upstream nc://, so Xenia Files and a
+# Nextcloud client on the same machine do not take over, or on uninstall remove,
+# each other's link handler. The server's "Edit locally" link has to emit the
+# same scheme for that action to reach Xenia Files.
+set( APPLICATION_URI_HANDLER_SCHEME "xeniafiles" )
 set( APPLICATION_VENDOR     "XeniaCloud" )
 # XNT-113: the updater is disabled for Xenia builds (see BUILD_UPDATER below), so
 # nothing fetches this URL. It stays defined because Theme::updateCheckUrl() reads
