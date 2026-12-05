@@ -83,6 +83,14 @@ $uuidgen = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\uuidg
 if (-not $uuidgen) { throw 'uuidgen.exe not found in the Windows SDK' }
 $env:PATH = "$($uuidgen.DirectoryName);$env:PATH"
 
+# XEN-473: make-msi.bat builds and embeds the language transforms only when
+# WISUBSTG (and WILANGID) point at the Windows SDK sample scripts WiSubStg.vbs and
+# WiLangId.vbs, which the runners do not have; without them the MSI is English only.
+# Point both at our own scripts with the same command lines.
+$env:WISUBSTG = Join-Path $PSScriptRoot 'xenia-embed-transform.vbs'
+$env:WILANGID = Join-Path $PSScriptRoot 'xenia-set-languages.vbs'
+foreach ($v in @($env:WISUBSTG, $env:WILANGID)) { if (-not (Test-Path $v)) { throw "Missing $v" } }
+
 Copy-Item "$archive\msi\*" $work -Recurse
 Push-Location $work
 try {
@@ -168,6 +176,51 @@ if (Test-Path $releaseFile) {
     if ($props['ProductName'] -notmatch " $([regex]::Escape($release))$") { $problems += "ProductName '$($props['ProductName'])' does not end with the release version $release" }
     if ($props['ARPCOMMENTS'] -notmatch [regex]::Escape($release)) { $problems += "ARPCOMMENTS '$($props['ARPCOMMENTS'])' lacks the release version $release" }
 }
+
+# XEN-473: the installer dialogs must be translated. Check that every language
+# transform is embedded, that the Template lists its language (Windows Installer
+# ignores the transform otherwise), and that applying it really changes the
+# welcome dialog text. Keep this list in step with languages_to_id in make-msi.bat.in.
+$expectedLanguages = [ordered]@{ '1031' = 'de-de'; '1036' = 'fr-fr'; '1040' = 'it-it'; '3082' = 'es-es'; '1043' = 'nl-nl'; '1032' = 'el-gr' }
+$storages = @(Get-MsiRows $msi[0].FullName 'SELECT `Name` FROM `_Storages`' | ForEach-Object { $_[0] })
+Write-Host ":: MSI embedded transforms: $($storages -join ', ')"
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$roDb = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($msi[0].FullName, 0))
+$summary = $roDb.GetType().InvokeMember('SummaryInformation', 'GetProperty', $null, $roDb, @(0))
+$template = [string] $summary.GetType().InvokeMember('Property', 'GetProperty', $null, $summary, @(7))
+$summary = $null; $roDb = $null
+Write-Host ":: MSI Template: $template"
+$templateIds = @((($template -split ';', 2)[-1]) -split ',')
+if ($templateIds[0] -ne '1033') { $problems += "Template '$template' does not start with the base language 1033" }
+$welcomeQuery = 'SELECT `Text` FROM `Control` WHERE `Dialog_`=''WelcomeDlg'' AND `Control`=''Title'''
+$englishWelcome = (Get-MsiRows $msi[0].FullName $welcomeQuery)[0][0]
+Write-Host ("   {0,-6} {1}" -f 'en-us', $englishWelcome)
+foreach ($id in $expectedLanguages.Keys) {
+    $culture = $expectedLanguages[$id]
+    if ($storages -notcontains $id) { $problems += "no embedded transform $id ($culture)"; continue }
+    if ($templateIds -notcontains $id) { $problems += "Template '$template' lacks $id ($culture)" }
+    # Apply the transform that was built for this culture to a scratch copy and read
+    # the welcome title back. The embedded storage is a copy of the same .mst.
+    # 32 = msiTransformErrorChangeCodePage: el-gr is built with codepage 1253.
+    $mst = Join-Path $work "$culture.mst"
+    if (-not (Test-Path $mst)) { $problems += "transform file $culture.mst missing"; continue }
+    $scratch = Join-Path $env:RUNNER_TEMP "msi-lang-$culture.msi"
+    Copy-Item $msi[0].FullName $scratch -Force
+    $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($scratch, 1))
+    $db.GetType().InvokeMember('ApplyTransform', 'InvokeMethod', $null, $db, @($mst, 32)) | Out-Null
+    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @($welcomeQuery))
+    $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $rec = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+    $text = [string] $rec.GetType().InvokeMember('StringData', 'GetProperty', $null, $rec, [object[]] @([int] 1))
+    $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $rec = $null; $view = $null; $db = $null
+    [System.GC]::Collect(); [System.GC]::WaitForPendingFinalizers()
+    Remove-Item $scratch -Force -ErrorAction SilentlyContinue
+    Write-Host ("   {0,-6} {1}" -f $culture, $text)
+    if (-not $text -or $text -eq $englishWelcome) { $problems += "transform $id ($culture) leaves the welcome dialog in English" }
+}
+$installer = $null
+
 if ($problems) { throw "MSI check failed: $($problems -join '; ')" }
 Write-Host ':: MSI check passed'
 

@@ -17,14 +17,17 @@ REM
 REM see also: https://learn.microsoft.com/en-gb/windows/win32/msi/localizing-the-error-and-actiontext-tables
 REM the codepage is the value of the "ASCII code page" in the table
 set languages=^
-1252:en-us de-de fr-fr it-it es-es
+1252:en-us de-de fr-fr it-it es-es nl-nl;^
+1253:el-gr
 
 set languages_to_id=^
 en-us:1033;^
 de-de:1031;^
 fr-fr:1036;^
 it-it:1040;^
-es-es:3082
+es-es:3082;^
+nl-nl:1043;^
+el-gr:1032
 
 set LF=^
 
