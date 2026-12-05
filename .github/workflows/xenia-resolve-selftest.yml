@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 XeniaCloud
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Conflict resolver self-test
+
+# XEN-475: the upstream sync runs .github/xenia/xenia_resolve.py after a conflicted
+# merge. This proves the resolver and its rules on every change to them: synthetic
+# cases, plus a replay of the real XEN-324 sync merge (f3cf003), whose rule-covered
+# files must come out byte-identical to the human resolution. The replay needs full
+# history; blob:none keeps the clone small and fetches only the blobs it reads.
+
+on:
+  pull_request:
+    paths:
+      - '.github/xenia/xenia_resolve.py'
+      - '.github/xenia/resolve-rules.json'
+      - '.github/xenia/test_xenia_resolve.py'
+      - '.github/workflows/upstream-sync.yml'
+      - '.github/workflows/xenia-resolve-selftest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xenia-resolve-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Validate the shipped rules
+        run: python3 .github/xenia/xenia_resolve.py --check-rules
+
+      - name: Run the self-test
+        env:
+          XENIA_RESOLVE_REQUIRE_REPLAY: '1'
+        run: |
+          git config --global user.name selftest
+          git config --global user.email selftest@example.invalid
+          python3 .github/xenia/test_xenia_resolve.py
