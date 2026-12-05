@@ -120,6 +120,7 @@ public struct FileProviderLogger: Sendable {
     ///
     public func error(_ message: String, _ details: [FileProviderLogDetailKey: (any Sendable)?] = [:], file: StaticString = #filePath, function: StaticString = #function, line: UInt = #line) {
         Task {
+            try? await Task.sleep(for: .milliseconds(50)) // XEN-462 TEMPORARY: widen the race window
             writeToUnifiedLoggingSystem(level: .error, message: message, details: details, file: file, function: function, line: line)
             await log.write(category: category, level: .error, message: message, details: details, file: file, function: function, line: line)
         }
@@ -137,6 +138,7 @@ public struct FileProviderLogger: Sendable {
     ///
     public func fault(_ message: String, _ details: [FileProviderLogDetailKey: (any Sendable)?] = [:], file: StaticString = #filePath, function: StaticString = #function, line: UInt = #line) {
         Task {
+            try? await Task.sleep(for: .milliseconds(50)) // XEN-462 TEMPORARY: widen the race window
             writeToUnifiedLoggingSystem(level: .fault, message: message, details: details, file: file, function: function, line: line)
             await log.write(category: category, level: .fault, message: message, details: details, file: file, function: function, line: line)
         }

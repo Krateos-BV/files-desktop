@@ -51,8 +51,8 @@ jobs:
     # messages, which the per-suite loop below does not keep.
     - name: XEN-462 stress ChunkUploadCleanupTests
       env:
-        CLASS_RUNS: '300'
-        LOAD: '1'
+        CLASS_RUNS: '50'
+        LOAD: '0'
       run: |
         bundle=$(ls -td "$HOME"/Library/Developer/Xcode/DerivedData/NextcloudFileProviderKit-*/Build/Products/Debug/NextcloudFileProviderKitTests.xctest | head -1)
         products=$(dirname "$bundle")
