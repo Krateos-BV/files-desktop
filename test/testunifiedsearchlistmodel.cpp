@@ -471,6 +471,16 @@ private Q_SLOTS:
 
     void testSetSearchTermStartStopSearch()
     {
+        // The constructor starts provider discovery through a queued call, and its fake reply
+        // lands 10 ms later. While discovery runs with a search term set, isSearchInProgress()
+        // is true; it turns false again when discovery finishes, well before the 300 ms debounce
+        // starts the real search. Without this wait the signal awaited below is that short
+        // discovery window, and on a busy runner the event loop can finish discovery before
+        // QSignalSpy::wait() returns, so the check after it reads false (XEN-412). Discovery
+        // progress has its own test (testSearchTermNotifiesProgressDuringProviderDiscovery);
+        // this one is about the search itself.
+        QTRY_VERIFY(model->providersReady());
+
         // make sure the model is empty
         model->setSearchTerm(QStringLiteral(""));
         QVERIFY(model->rowCount() == 0);
@@ -489,9 +499,19 @@ private Q_SLOTS:
 
         QVERIFY(!model->isSearchInProgress());
 
+        // #3 test that the search starts once the debounce interval has passed. Record the state
+        // when the signal is emitted: by the time wait() returns, the event loop may already have
+        // delivered the fake search replies, so reading the state afterwards would race again.
         QSignalSpy searchInProgressChanged(model.data(), &OCC::UnifiedSearchResultsListModel::isSearchInProgressChanged);
-        QVERIFY(searchInProgressChanged.wait());
-        QVERIFY(model->isSearchInProgress());
+        QList<bool> searchInProgressAtEmission;
+        const auto recorder = connect(model.data(), &OCC::UnifiedSearchResultsListModel::isSearchInProgressChanged, this, [this, &searchInProgressAtEmission] {
+            searchInProgressAtEmission.append(model->isSearchInProgress());
+        });
+        const auto signalled = searchInProgressChanged.wait();
+        disconnect(recorder);
+        QVERIFY(signalled);
+        QVERIFY(!searchInProgressAtEmission.isEmpty());
+        QVERIFY(searchInProgressAtEmission.first());
 
         // #5 test that model has stopped the search after setting empty search term
         model->setSearchTerm(QStringLiteral(""));
