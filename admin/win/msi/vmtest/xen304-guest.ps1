@@ -6,9 +6,12 @@
 # Each phase writes C:\xen304\result-<Phase>.json with pass/fail per check.
 # No secrets are passed on the command line. The sync phase reads
 # %USERPROFILE%\.netrc, which the host copies in and this script deletes.
+# XEN-472: the seed-nc phase puts a stand-in Nextcloud nc:// handler in place (or
+# records a real one), and verify / verify-removed check that the MSI registers
+# only its own scheme and leaves the nc:// handler as it found it.
 
 param(
-    [Parameter(Mandatory)][ValidateSet('install','verify','uninstall','verify-removed','sync','comload')]
+    [Parameter(Mandatory)][ValidateSet('install','verify','uninstall','verify-removed','sync','comload','seed-nc')]
     [string]$Phase,
     [string]$Msi,
     [string]$Tag = $Phase,
@@ -31,6 +34,11 @@ $XeniaClsids = @(
     '{F9A623EE-F1AD-4893-A731-87C0C4B4370F}', # overlay sync
     '{87AEDBBB-8884-4FB5-B854-D1D621797C09}'  # overlay warning
 )
+
+# XEN-472: Xenia Files' own URL scheme (APPLICATION_URI_HANDLER_SCHEME in NEXTCLOUD.cmake)
+$Scheme = 'xeniafiles'
+$NcSeedCommand = '"C:\Program Files\Nextcloud\nextcloud.exe" "%1"'
+$NcRecord = Join-Path $Work 'nc-handler-before.txt'
 
 $checks = New-Object System.Collections.Generic.List[object]
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
@@ -63,6 +71,22 @@ function Find-Shortcuts {
         ForEach-Object { $_.FullName })
 }
 
+function Get-SchemeCommand([string]$Name) {
+    $key = "Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Classes\$Name\shell\open\command"
+    if (-not (Test-Path $key)) { return $null }
+    return (Get-Item $key).GetValue('')
+}
+
+function Check-NcUntouched {
+    $now = Get-SchemeCommand 'nc'
+    if (Test-Path $NcRecord) {
+        $before = (Get-Content $NcRecord -Raw).Trim()
+        Check 'nc:// handler unchanged' ($now -eq $before) "before: $before; now: $now"
+    } else {
+        Check 'nc:// not pointed at Xenia Files' (-not ($now -match 'xenia-files\.exe')) "nc command: $now"
+    }
+}
+
 function Test-Clsid([string]$Guid) {
     return (Test-Path "Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Classes\CLSID\$Guid")
 }
@@ -72,7 +96,7 @@ function Test-Clsid([string]$Guid) {
 # themselves elevated once and hand back the child's exit code.
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
-if (($Phase -in @('install', 'uninstall')) -and -not $isAdmin -and -not $Elevated) {
+if (($Phase -in @('install', 'uninstall', 'seed-nc')) -and -not $isAdmin -and -not $Elevated) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"",
                  '-Phase', $Phase, '-Tag', $Tag, '-Elevated')
     if ($Msi) { $argList += @('-Msi', "`"$Msi`"") }
@@ -89,10 +113,25 @@ try {
     New-Item -ItemType Directory -Force -Path $Work | Out-Null
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
         [Security.Principal.WindowsBuiltInRole]::Administrator)
-    if (($Phase -in @('install', 'uninstall')) -and -not $admin) {
+    if (($Phase -in @('install', 'uninstall', 'seed-nc')) -and -not $admin) {
         throw "not elevated: vmrun is running as a filtered (UAC) token, see the plan, section Guest setup. RunAs error: $runAsError"
     }
     switch ($Phase) {
+        'seed-nc' {
+            # Stand in for a Nextcloud client that is installed alongside. A real
+            # one is left as it is and only recorded.
+            $existing = Get-SchemeCommand 'nc'
+            if (-not $existing) {
+                $base = 'HKLM:\SOFTWARE\Classes\nc'
+                New-Item -Path "$base\shell\open\command" -Force | Out-Null
+                Set-ItemProperty -Path $base -Name '(default)' -Value 'URL:Nextcloud Protocol'
+                Set-ItemProperty -Path $base -Name 'URL Protocol' -Value ''
+                Set-ItemProperty -Path "$base\shell\open\command" -Name '(default)' -Value $NcSeedCommand
+                $existing = Get-SchemeCommand 'nc'
+            }
+            Check 'nc:// handler present before install' ([bool]$existing) "$existing"
+            $existing | Set-Content $NcRecord
+        }
         'install' {
             if (-not (Test-Path $Msi)) { throw "MSI not found: $Msi" }
             $log = Join-Path $Work "msiexec-$Tag.log"
@@ -120,6 +159,9 @@ try {
             $sc = Find-Shortcuts
             Check 'Xenia Files shortcut exists' ($sc.Count -ge 1) ($sc -join '; ')
             foreach ($g in $XeniaClsids) { Check "CLSID $g registered" (Test-Clsid $g) }
+            $own = Get-SchemeCommand $Scheme
+            Check "$($Scheme):// handler is Xenia Files" ($own -match 'xenia-files\.exe') "$own"
+            Check-NcUntouched
             $cmd = Join-Path $InstallDir 'xenia-filescmd.exe'
             if (Test-Path $cmd) {
                 # stderr from a native exe is a terminating error under 'Stop' in PS 5.1
@@ -160,6 +202,8 @@ try {
             $sc = Find-Shortcuts
             Check 'shortcuts removed' ($sc.Count -eq 0) ($sc -join '; ')
             foreach ($g in $XeniaClsids) { Check "CLSID $g removed" (-not (Test-Clsid $g)) }
+            Check "$($Scheme):// handler removed" (-not (Test-Path "Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Classes\$Scheme")) ''
+            Check-NcUntouched
             $up = Get-Related $UpstreamUpgradeCode
             Check 'Nextcloud install (if any) untouched' $true "upstream products: $($up -join ', ')"
         }

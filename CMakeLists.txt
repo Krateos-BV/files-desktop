@@ -59,7 +59,12 @@ if(DEFINED XENIA_CFAPI_SHELLEXT_APPID)
 endif()
 
 # URI Handler Scheme for Local File Editing
-set( APPLICATION_URI_HANDLER_SCHEME "nc")
+# XEN-472: a theme can set its own scheme (NEXTCLOUD.cmake sets "xeniafiles"), so
+# the Xenia Files installer does not claim, or on uninstall delete, the nc://
+# handler of a Nextcloud client on the same machine.
+if(NOT DEFINED APPLICATION_URI_HANDLER_SCHEME)
+    set( APPLICATION_URI_HANDLER_SCHEME "nc")
+endif()
 
 # Default suffix if the theme doesn't define one
 if(NOT DEFINED APPLICATION_VIRTUALFILE_SUFFIX)
