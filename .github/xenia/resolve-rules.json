@@ -1,0 +1,34 @@
+{
+  "_comment": [
+    "Rules for .github/xenia/xenia_resolve.py (XEN-475). Read by the upstream sync",
+    "after a conflicted merge of nextcloud/desktop. The first rule whose pattern",
+    "matches a conflicted path decides it; a path no rule matches stays a",
+    "needs-human conflict, committed with its markers. Patterns are repo-relative:",
+    "* matches within one path segment, ** matches across segments.",
+    "take: ours = this fork's whole file; theirs = upstream's whole file;",
+    "ours-hunks = git merge-file --ours (upstream's non-conflicting changes are",
+    "kept, each conflicting hunk takes this fork's side; text files only)."
+  ],
+  "rules": [
+    {
+      "paths": ["README.md"],
+      "take": "ours",
+      "why": "The Xenia README replaces upstream's."
+    },
+    {
+      "paths": ["NEXTCLOUD.cmake"],
+      "take": "ours-hunks",
+      "why": "Xenia branding (name, executable, domain, URLs) lives in conflicting hunks; upstream's other changes merge normally."
+    },
+    {
+      "paths": ["theme/colored/**"],
+      "take": "ours",
+      "why": "Xenia icons and theme assets."
+    },
+    {
+      "paths": ["translations/**"],
+      "take": "theirs",
+      "why": "Translations are upstream's (Transifex); this fork carries no translation changes of its own."
+    }
+  ]
+}

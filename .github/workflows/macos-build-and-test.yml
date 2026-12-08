@@ -23,9 +23,14 @@ on:
         required: true
 
 jobs:
+  # Xenia (XEN-499): build and tests run in one job. Upstream builds in one job, saves the
+  # whole Craft tree (1.5 to 1.8 GB) to the Actions cache and restores it in a separate
+  # test job. With several PRs in flight that pushed the repo past the 10 GB cache limit,
+  # LRU eviction removed caches before the next job read them, and builds and tests died
+  # on "Cache not found". Our runners are ephemeral VMs, so the handoff buys nothing.
   build:
-    name: Build nextcloud-client
-    timeout-minutes: 60
+    name: Build and test nextcloud-client
+    timeout-minutes: 90
     # Mac Mini runners (all macOS CI on the Minis, 12 Nov 2026). XENIA_MACOS_RUNNER
     # holds the label list as JSON, e.g. ["self-hosted","xenia-mac-mini"]; deleting it
     # sends this job back to GitHub-hosted. Pull requests from forks stay hosted.
@@ -64,6 +69,7 @@ jobs:
           brew install homebrew/cask/inkscape
 
       - name: Restore cached Craft directories
+        id: cache-craft-restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -72,52 +78,23 @@ jobs:
             ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}
           key: ${{ runner.os }}-${{ runner.environment }}-craft-${{ hashFiles(inputs.CRAFT_MASTER_CONFIG) }}
 
+      # Xenia (XEN-499): the cache the setup job saved can be evicted before this job
+      # starts. Rebuild Craft here instead of failing on a missing CraftMaster.py.
+      # Keep these commands in step with the setup_craft job in macos-craft-ci.yml.
+      - name: Set up Craft (setup cache was evicted)
+        if: steps.cache-craft-restore.outputs.cache-hit != 'true'
+        run: |
+          echo "::warning title=Craft cache miss::The Craft cache from the setup job was not found (evicted?). Rebuilding Craft in this job."
+          rm -rf "${{ inputs.CRAFT_MASTER_LOCATION }}" "${{ github.workspace }}/craft-clone" "${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}"
+          git clone -q --depth=1 https://github.com/KDE/craftmaster.git "${{ inputs.CRAFT_MASTER_LOCATION }}"
+          python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-kde.git|stable-34.0|"
+          python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|stable-34.0|"
+          python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c craft
+          python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c --install-deps nextcloud-client
+
       - name: Build nextcloud-client
         run: |
           python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c --options nextcloud-client.srcDir=${{ github.workspace }} --options nextcloud-client.buildFileProviderModule=${{ inputs.buildFileProviderModule }} nextcloud-client
-
-      - name: Cache Craft directories containing the built client
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ inputs.CRAFT_MASTER_LOCATION }}
-            ${{ github.workspace }}/craft-clone
-            ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}
-          key: ${{ runner.os }}-${{ runner.environment }}-craft-build-${{ github.sha }}-${{ inputs.buildFileProviderModule }}
-
-
-  test:
-    name: Run tests
-    needs: build
-    timeout-minutes: 60
-    # Mac Mini runners (all macOS CI on the Minis, 12 Nov 2026). XENIA_MACOS_RUNNER
-    # holds the label list as JSON, e.g. ["self-hosted","xenia-mac-mini"]; deleting it
-    # sends this job back to GitHub-hosted. Pull requests from forks stay hosted.
-    runs-on: ${{ (vars.XENIA_MACOS_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.XENIA_MACOS_RUNNER) || 'macos-26' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-
-      # Before any cache step: actions/cache picks zstd only when zstd is on PATH, and the
-      # compression is part of the cache version. In the Mac Mini VMs zstd comes from
-      # Homebrew, so a restore without this step looks for a gzip entry and misses.
-      - name: Put Homebrew on PATH
-        shell: bash
-        run: |
-          if [ -x /opt/homebrew/bin/brew ]; then
-            echo /opt/homebrew/bin >> "$GITHUB_PATH"
-            echo /opt/homebrew/sbin >> "$GITHUB_PATH"
-          fi
-
-      - name: Restore cached Craft directories containing the built client
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ inputs.CRAFT_MASTER_LOCATION }}
-            ${{ github.workspace }}/craft-clone
-            ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}
-          key: ${{ runner.os }}-${{ runner.environment }}-craft-build-${{ github.sha }}-${{ inputs.buildFileProviderModule }}
 
       - name: Run tests
         run: |

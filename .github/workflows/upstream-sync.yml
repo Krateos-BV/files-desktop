@@ -131,11 +131,30 @@ jobs:
           git rm -r -q --cached --ignore-unmatch -- .github/workflows/
           rm -rf .github/workflows/
           git checkout HEAD -- .github/workflows/
+
+          # Rule-based conflict resolver (XEN-475). Conflicts in files that
+          # .github/xenia/resolve-rules.json covers (README, NEXTCLOUD.cmake branding,
+          # theme/colored, translations) are resolved and staged; every other conflict
+          # is left untouched for a human. Exit 0: nothing left; 3: some left. Any other
+          # exit is a resolver fault: warn and carry on, so the sync is never lost.
+          RESOLVED_ALL=false
+          if [ "$MERGE_OK" = false ]; then
+            rc=0
+            python3 .github/xenia/xenia_resolve.py --report "$RUNNER_TEMP/xenia-resolve.md" || rc=$?
+            case "$rc" in
+              0) RESOLVED_ALL=true ;;
+              3) ;;
+              *) echo "::warning title=Conflict resolver failed::xenia_resolve.py exited $rc; remaining conflicts are committed with markers as before." ;;
+            esac
+          fi
           git add -A
 
           if [ "$MERGE_OK" = true ]; then
             git commit -m "Merge nextcloud/desktop master" -m "Upstream commit $SHA."
             echo "status=clean" >> "$GITHUB_OUTPUT"
+          elif [ "$RESOLVED_ALL" = true ]; then
+            git commit -m "chore: merge nextcloud/desktop master (conflicts resolved by rule, XEN-475)"
+            echo "status=resolved" >> "$GITHUB_OUTPUT"
           else
             # Never silently drop a conflicted sync - commit it as-is with conflict
             # markers so the PR diff shows exactly what needs manual resolution,
@@ -178,7 +197,9 @@ jobs:
         run: |
           status_line="This merge was clean. Review before merging — theme/colored/* is a rebrand collision point even on clean merges."
           if [ "$MERGE_STATUS" == "conflict" ]; then
-            status_line="**This merge has unresolved conflicts** (committed as-is with conflict markers) - resolve them on this branch before merging."
+            status_line="**This merge has unresolved conflicts** (committed as-is with conflict markers) - resolve them on this branch before merging. The conflict resolver's report (XEN-475) is in a comment below."
+          elif [ "$MERGE_STATUS" == "resolved" ]; then
+            status_line="**This merge had conflicts, all in files covered by .github/xenia/resolve-rules.json**, and the resolver settled them (XEN-475). Its report is in a comment below: check those files before merging."
           fi
 
           # Commit list, capped so a large sync stays under GitHub's 65,536-character PR
@@ -250,6 +271,33 @@ jobs:
             '{title: $title, head: $head, base: $base, body: $body}' \
           | gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls" --input - \
               --jq '"Opened PR #\(.number): \(.html_url)"'
+
+      # The resolver's report (XEN-475): in the run summary always, and as a comment
+      # on the sync PR this run opened. A failed comment is a warning, not a failed sync.
+      - name: Post the conflict resolver report
+        if: steps.merge.outputs.status == 'conflict' || steps.merge.outputs.status == 'resolved'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          report="$RUNNER_TEMP/xenia-resolve.md"
+          if [ ! -s "$report" ]; then
+            echo "::warning::No resolver report at $report."
+            exit 0
+          fi
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = "true" ]; then
+            exit 0
+          fi
+          number=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "::warning::No open PR for $BRANCH; the resolver report is only in this run's summary."
+            exit 0
+          fi
+          jq -n --rawfile body "$report" '{body: $body}' \
+          | gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${number}/comments" --input - --jq '"Posted the resolver report on PR #'"$number"': \(.html_url)"' \
+          || echo "::warning::Could not comment on PR #$number; the resolver report is only in this run's summary."
 
       # Drift alarm (XEN-387). Runs last, in dry runs too, and turns the run red when
       # the sync has stalled. Everything above stays as it was: an open sync PR is
