@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Look up the sync PR and attempt the merge, but do not push or open a PR'
+        description: 'Attempt the merge and build the PR body (in the run summary), but do not push or open a PR'
         type: boolean
         default: false
 
@@ -54,12 +54,17 @@ jobs:
           git remote add upstream https://github.com/nextcloud/desktop.git || true
           git fetch upstream master
 
+      # The upstream commit is pinned here, once, and every later step merges and
+      # describes exactly this SHA rather than the moving upstream/master ref (XEN-474).
       - name: Check drift
         id: check
         run: |
-          BEHIND=$(git rev-list --count HEAD..upstream/master)
+          UPSTREAM_SHA=$(git rev-parse upstream/master)
+          BEHIND=$(git rev-list --count "HEAD..$UPSTREAM_SHA")
           echo "behind=$BEHIND" >> "$GITHUB_OUTPUT"
           echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "upstream=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "nextcloud/desktop master is $UPSTREAM_SHA, $BEHIND commit(s) not in main."
 
       - name: Check for an existing open sync PR
         id: existing
@@ -81,13 +86,16 @@ jobs:
             echo "No open sync/upstream-* PR in $GITHUB_REPOSITORY."
           fi
 
+      # A dry run attempts the merge even while a sync PR is open: it pushes nothing,
+      # so it cannot touch that PR, and it still shows what the next sync would bring.
       - name: Attempt merge on sync branch
-        if: steps.check.outputs.behind != '0' && steps.existing.outputs.pr == ''
+        if: steps.check.outputs.behind != '0' && (steps.existing.outputs.pr == '' || inputs.dry_run == true)
         id: merge
         env:
           DRY_RUN: ${{ inputs.dry_run }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           BASE: ${{ github.event.repository.default_branch }}
+          SHA: ${{ steps.check.outputs.upstream }}
         run: |
           DATE=$(date +%Y-%m-%d)
           BRANCH="sync/upstream-$DATE"
@@ -97,14 +105,32 @@ jobs:
           git checkout -b "$BRANCH"
           git config user.name "xenia-sync-bot"
           git config user.email "bot@xeniacloud.eu"
+
+          # Upstream workflow files it adds, changes or deletes, listed in the PR body
+          # because they are left out of the merge below (ported from talk-desktop's
+          # xenia-upstream-sync.yml, XEN-396). Same-repo diff from the merge base, so
+          # only upstream's side is listed, not this fork's own workflows.
+          dropped=$(git diff --no-renames --name-status "HEAD...$SHA" -- .github/workflows/ | sed 's/^/- /')
+          {
+            echo "dropped<<DROPPED_EOF"
+            echo "$dropped"
+            echo "DROPPED_EOF"
+          } >> "$GITHUB_OUTPUT"
+
           MERGE_OK=true
-          git merge --no-commit --no-ff upstream/master || MERGE_OK=false
+          git merge --no-commit --no-ff "$SHA" || MERGE_OK=false
 
           # Upstream's changes under .github/workflows/ are discarded, in the clean and
           # the conflicted case alike, so this fork's CI is not replaced by upstream's
           # (upstream jobs use runner labels such as ubuntu-latest-low that never run
           # here). The App token could push them; this is a choice, not a limitation.
-          git checkout --no-overlay HEAD -- .github/workflows/ 2>/dev/null || true
+          # Cleared from the index first: a plain `git checkout HEAD -- .github/workflows/`
+          # refuses, as a whole, when an unmerged path there is not in HEAD (upstream's
+          # renames, e.g. commits.yml), and its failure used to be silenced, so in a
+          # conflicted sync upstream's workflow changes went into the PR. (XEN-474)
+          git rm -r -q --cached --ignore-unmatch -- .github/workflows/
+          rm -rf .github/workflows/
+          git checkout HEAD -- .github/workflows/
 
           # Rule-based conflict resolver (XEN-475). Conflicts in files that
           # .github/xenia/resolve-rules.json covers (README, NEXTCLOUD.cmake branding,
@@ -124,7 +150,7 @@ jobs:
           git add -A
 
           if [ "$MERGE_OK" = true ]; then
-            git commit --no-edit
+            git commit -m "Merge nextcloud/desktop master" -m "Upstream commit $SHA."
             echo "status=clean" >> "$GITHUB_OUTPUT"
           elif [ "$RESOLVED_ALL" = true ]; then
             git commit -m "chore: merge nextcloud/desktop master (conflicts resolved by rule, XEN-475)"
@@ -135,8 +161,16 @@ jobs:
             # per the fork/rebrand playbook (a merge --abort + failed run here is
             # invisible: issues are disabled on this repo, so nothing ever surfaced
             # it - this sat broken for weeks before anyone noticed).
-            git commit -m "chore: merge nextcloud/desktop master (conflicts need manual resolution)"
+            git commit -m "chore: merge nextcloud/desktop master (conflicts need manual resolution)" -m "Upstream commit $SHA."
             echo "status=conflict" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$(git rev-parse HEAD^2)" != "$SHA" ]; then
+            echo "::error::The sync commit's second parent is not the pinned upstream commit $SHA."
+            exit 1
+          fi
+          if [ -n "$(git diff --name-only HEAD^1 HEAD -- .github/workflows/)" ]; then
+            echo "::error::The sync merge still changes .github/workflows/; it must not."
+            exit 1
           fi
           if [ "$DRY_RUN" = "true" ]; then
             msg="DRY RUN: would push $BRANCH ($(git rev-parse --short HEAD), clean merge: $MERGE_OK) and open a PR against $BASE. Nothing was pushed."
@@ -149,15 +183,17 @@ jobs:
             git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           fi
 
-      - name: Open PR
-        if: steps.check.outputs.behind != '0' && steps.existing.outputs.pr == '' && inputs.dry_run != true
+      # Built in dry runs too, where it goes to the run summary instead of a PR.
+      - name: Build PR body
+        id: body
+        if: steps.merge.outcome == 'success'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          BRANCH: ${{ steps.merge.outputs.branch }}
-          BASE: ${{ github.event.repository.default_branch }}
+          DRY_RUN: ${{ inputs.dry_run }}
           BASE_SHA: ${{ steps.merge.outputs.base }}
           BEHIND: ${{ steps.check.outputs.behind }}
           MERGE_STATUS: ${{ steps.merge.outputs.status }}
+          SHA: ${{ steps.check.outputs.upstream }}
+          DROPPED: ${{ steps.merge.outputs.dropped }}
         run: |
           status_line="This merge was clean. Review before merging — theme/colored/* is a rebrand collision point even on clean merges."
           if [ "$MERGE_STATUS" == "conflict" ]; then
@@ -169,22 +205,33 @@ jobs:
           # Commit list, capped so a large sync stays under GitHub's 65,536-character PR
           # body limit, and fenced so upstream @mentions and owner/repo#N references in
           # commit subjects neither notify anyone nor leave cross-references upstream.
-          total=$(git rev-list --count "$BASE_SHA..upstream/master")
-          log=$(git log --max-count=300 --format='- %h %s' "$BASE_SHA..upstream/master")
+          total=$(git rev-list --count "$BASE_SHA..$SHA")
+          log=$(git log --max-count=300 --format='- %h %s' "$BASE_SHA..$SHA")
           if [ "$total" -gt 300 ]; then
             log="$log
-          - ... and $((total - 300)) more (git log $BASE_SHA..upstream/master)"
+          - ... and $((total - 300)) more (git log $BASE_SHA..$SHA)"
           fi
           fence='````'
 
-          body=$(cat <<EOF
-          Automated merge of nextcloud/desktop:master ($BEHIND commits behind).
+          # Upstream workflow files are paths only, but fenced like the commit list.
+          dropped=${DROPPED:-"(none)"}
+
+          body_file="$RUNNER_TEMP/sync-pr-body.md"
+          echo "file=$body_file" >> "$GITHUB_OUTPUT"
+          cat > "$body_file" <<EOF
+          Automated merge of nextcloud/desktop:master at \`$SHA\` ($BEHIND commits behind).
 
           $status_line
 
           Merge it with **Create a merge commit** - never squash or rebase. Either drops the upstream ancestry, and the same upstream commits then come back in the next sync (XEN-256).
 
-          Upstream changes under .github/workflows/ are deliberately left out of this merge.
+          ## Upstream workflow changes left out
+
+          Upstream changes under .github/workflows/ are deliberately left out of this merge; this fork's own workflows stay as main has them. Upstream added (A), changed (M) or deleted (D) these since the merge base:
+
+          ${fence}text
+          $dropped
+          ${fence}
 
           ## Upstream commits
 
@@ -192,8 +239,27 @@ jobs:
           $log
           ${fence}
           EOF
-          )
 
+          if [ "$DRY_RUN" = "true" ]; then
+            {
+              echo "### PR body this run would open (dry run)"
+              echo
+              cat "$body_file"
+            } >> "$GITHUB_STEP_SUMMARY"
+            # Also in the log, which the REST API serves and the summary is not.
+            echo "::group::PR body (dry run)"
+            cat "$body_file"
+            echo "::endgroup::"
+          fi
+
+      - name: Open PR
+        if: steps.check.outputs.behind != '0' && steps.existing.outputs.pr == '' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+          BASE: ${{ github.event.repository.default_branch }}
+          BODY_FILE: ${{ steps.body.outputs.file }}
+        run: |
           # `gh pr create` drives GitHub's GraphQL createPullRequest mutation, which refuses
           # tokens that the REST endpoint accepts ("Resource not accessible by
           # integration"), so the PR is created through REST.
@@ -201,7 +267,7 @@ jobs:
             --arg title "Upstream sync: $BRANCH" \
             --arg head "$BRANCH" \
             --arg base "$BASE" \
-            --arg body "$body" \
+            --rawfile body "$BODY_FILE" \
             '{title: $title, head: $head, base: $base, body: $body}' \
           | gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls" --input - \
               --jq '"Opened PR #\(.number): \(.html_url)"'
