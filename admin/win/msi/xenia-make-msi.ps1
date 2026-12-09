@@ -94,7 +94,7 @@ $toolingRules = @(
         return ($n -eq 2 -and $b[0] -eq 0x23 -and $b[1] -eq 0x21)
     } },
     # Test frameworks: Qt Test, Qt Quick Test and ICU's test and tool-util libraries.
-    @{ Why = 'test/tool library'; Match = { param($f) $f.Name -match '^(Qt6(Quick)?Test[d]?\.dll|icu(test|tu)\d+[d]?\.dll)$' } },
+    @{ Why = 'test/tool library'; Match = { param($f) $f.Name -match '^(Qt6(Quick)?Test[d]?\.dll|icu(test|tu)\d*[d]?\.dll)$' } },
     # Link-time and packaging metadata.
     @{ Why = 'build metadata'; Match = { param($f) $f.Extension -in '.lib', '.a', '.prl', '.pc', '.cmake' } }
 )
@@ -129,14 +129,16 @@ $removed | Sort-Object Why, Path | ForEach-Object { Write-Host ("   {0,-18} {1}"
 $removedDlls = @($removed | Where-Object { $_.Name -like '*.dll' } | ForEach-Object { $_.Name })
 if ($removedDlls) {
     $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $refs = @()
     foreach ($bin in @(Get-ChildItem $stage -File -Recurse -Include '*.dll', '*.exe')) {
         $text = $latin1.GetString([System.IO.File]::ReadAllBytes($bin.FullName))
         foreach ($d in $removedDlls) {
             if ($text.IndexOf($d, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                throw "$($bin.FullName.Substring($stage.Length + 1)) references $d, which XEN-513 removed as test/tool tooling"
+                $refs += "$($bin.FullName.Substring($stage.Length + 1)) -> $d"
             }
         }
     }
+    if ($refs) { throw "Remaining binaries reference libraries XEN-513 removed: $($refs -join '; ')" }
 }
 foreach ($f in @($appExe, $appIcon, 'NCContextMenu.dll', 'NCOverlays.dll', 'Qt6Core.dll')) {
     if (-not (Test-Path (Join-Path $stage $f))) { throw "XEN-513 tooling removal took $f" }
