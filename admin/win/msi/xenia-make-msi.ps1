@@ -108,13 +108,19 @@ foreach ($f in @(Get-ChildItem $stage -File -Recurse)) {
         }
     }
 }
-# The QML test module only loads Qt6QuickTest.dll, which is gone now.
-$qmlTest = Join-Path $stage 'qml\QtTest'
-if (Test-Path $qmlTest) {
-    Get-ChildItem $qmlTest -File -Recurse | ForEach-Object {
+# The QML test module (QtTest, quicktestplugin.dll) only loads Qt6QuickTest.dll,
+# which is gone now. Drop the whole module directory, wherever craft put it.
+foreach ($qmlTest in @(Get-ChildItem $stage -Directory -Recurse -Filter 'QtTest' |
+        Where-Object { Get-ChildItem $_.FullName -File -Filter 'quicktestplugin*.dll' })) {
+    Get-ChildItem $qmlTest.FullName -File -Recurse | ForEach-Object {
         $removed += [pscustomobject]@{ Path = $_.FullName.Substring($stage.Length + 1); Why = 'QML test module'; Name = $_.Name }
     }
-    Remove-Item $qmlTest -Recurse -Force
+    Remove-Item $qmlTest.FullName -Recurse -Force
+}
+# And the plugin itself, if it sits outside a QtTest directory.
+foreach ($f in @(Get-ChildItem $stage -File -Recurse -Filter 'quicktestplugin*.dll')) {
+    $removed += [pscustomobject]@{ Path = $f.FullName.Substring($stage.Length + 1); Why = 'QML test module'; Name = $f.Name }
+    Remove-Item $f.FullName -Force
 }
 Write-Host ":: Removed $($removed.Count) build/test tooling files from the install dir (XEN-513)"
 $removed | Sort-Object Why, Path | ForEach-Object { Write-Host ("   {0,-18} {1}" -f $_.Why, $_.Path) }
@@ -127,7 +133,7 @@ if ($removedDlls) {
         $text = $latin1.GetString([System.IO.File]::ReadAllBytes($bin.FullName))
         foreach ($d in $removedDlls) {
             if ($text.IndexOf($d, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                throw "$($bin.Name) references $d, which XEN-513 removed as test/tool tooling"
+                throw "$($bin.FullName.Substring($stage.Length + 1)) references $d, which XEN-513 removed as test/tool tooling"
             }
         }
     }
