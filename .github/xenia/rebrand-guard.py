@@ -410,13 +410,102 @@ DISABLED_WORKFLOWS = {
 }
 
 
-# Only a positive guard to upstream's repository makes the job unreachable
-# here. "github.repository != 'nextcloud/desktop'" mentions the same names but
+# One upstream-only term. Only a positive (==) guard makes the job unreachable
+# here; "github.repository != 'nextcloud/desktop'" mentions the same names but
 # does the opposite: the job runs in every fork, so it must not count.
-GUARD_RE = re.compile(
+UPSTREAM_TERM_RE = re.compile(
     r"""github\.repository\s*==\s*['"]nextcloud/[A-Za-z0-9._-]+['"]"""
     r"""|github\.repository_owner\s*==\s*['"]nextcloud['"]"""
 )
+
+
+def split_top(expr: str, op: str) -> list[str]:
+    """Split an expression on op where it is outside quotes and parentheses."""
+    parts: list[str] = []
+    depth = 0
+    quote = ""
+    start = 0
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and expr.startswith(op, i):
+            parts.append(expr[start:i])
+            i += len(op)
+            start = i
+            continue
+        i += 1
+    parts.append(expr[start:])
+    return parts
+
+
+def wraps_whole(expr: str) -> bool:
+    """True if expr is "( ... )" with the first parenthesis closed at the very end."""
+    if not (expr.startswith("(") and expr.endswith(")")):
+        return False
+    depth = 0
+    quote = ""
+    for i, ch in enumerate(expr):
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i == len(expr) - 1
+    return False
+
+
+def upstream_only_expr(expr: str) -> bool:
+    expr = expr.strip()
+    while wraps_whole(expr):
+        expr = expr[1:-1].strip()
+    alternatives = split_top(expr, "||")
+    if len(alternatives) > 1:
+        # Unreachable here only if every alternative is.
+        return all(upstream_only_expr(a) for a in alternatives)
+    terms = split_top(expr, "&&")
+    if len(terms) > 1:
+        # One upstream-only term is enough: the conjunction is false here.
+        return any(upstream_only_expr(t) for t in terms)
+    # A single term: only the positive test itself counts. "!(...)" and any
+    # other term (a negation, a function call, a != test) does not.
+    return bool(UPSTREAM_TERM_RE.fullmatch(expr))
+
+
+def is_upstream_only(condition: str) -> bool:
+    """True only if the job-level if: can never be true outside nextcloud/*.
+
+    The expression must reduce to a positive upstream-repository test, joined
+    with && to anything else (XEN-494). Under || every alternative must be
+    upstream-only; a guard under ! does not count. So
+    "github.repository == 'nextcloud/desktop' || github.event_name == 'push'"
+    and "!(github.repository == 'nextcloud/desktop')" are unguarded, and
+    "!github.event.pull_request.draft && github.repository == 'nextcloud/desktop'"
+    is guarded.
+    """
+    c = condition.strip()
+    if len(c) >= 2 and c[0] == c[-1] and c[0] in "'\"" and "${{" in c:
+        c = c[1:-1].strip()
+    m = re.fullmatch(r"\$\{\{(.*)\}\}", c, re.S)
+    if m:
+        c = m.group(1).strip()
+    if "${{" in c or "}}" in c:
+        # More than one expression block in one condition: not parsed.
+        return False
+    return upstream_only_expr(c)
 
 
 def job_blocks(lines: list[str]) -> list[tuple[int, int]]:
@@ -444,6 +533,44 @@ def job_blocks(lines: list[str]) -> list[tuple[int, int]]:
             for k, s in enumerate(starts)]
 
 
+def job_condition(lines: list[str], start: int, end: int) -> str | None:
+    """The job-level if: of a job block, with multi-line values folded to one line.
+
+    A step-level if: does not stop the job queueing, so only the key at the
+    job's own property indent counts. Block scalars (if: >, if: |, with any
+    chomping indicator) and plain scalars continued on deeper-indented lines
+    are joined with spaces, which is what the expression parser sees.
+    """
+    body = lines[start + 1:end]
+    prop_indent = None
+    for k, line in enumerate(body):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        cur = len(line) - len(line.lstrip())
+        if prop_indent is None:
+            prop_indent = cur
+        if cur != prop_indent:
+            continue
+        m = re.match(r"^\s*if:\s*(.*?)\s*$", line)
+        if not m:
+            continue
+        value = m.group(1)
+        block = re.fullmatch(r"[|>][+-]?[0-9]?[+-]?(\s+#.*)?", value) is not None
+        if not block:
+            value = re.sub(r"\s+#.*$", "", value)
+        more: list[str] = []
+        for cont in body[k + 1:]:
+            if not cont.strip():
+                continue
+            if len(cont) - len(cont.lstrip()) <= prop_indent:
+                break
+            more.append(cont.strip())
+        parts = more if block else [value] + more
+        joined = " ".join(p for p in parts if p)
+        return joined or None
+    return None
+
+
 def check_runner_label(repo: Repo, res: Result) -> None:
     rule = "dead-runner-label"
     for path in repo.files():
@@ -460,15 +587,14 @@ def check_runner_label(repo: Repo, res: Result) -> None:
             if DEAD_LABEL not in line or line.lstrip().startswith("#"):
                 continue
             block = next(((s, e) for s, e in blocks if s <= i < e), None)
-            guarded = False
-            if block:
-                body = lines[block[0]:block[1]]
-                guarded = any(re.match(r"^\s*if:", l) and GUARD_RE.search(l) for l in body)
-            if not guarded:
-                res.fail(rule, f"unguarded job uses runner label {DEAD_LABEL}, which never gets "
-                               "a runner here. Use ubuntu-latest, guard the job to "
-                               "github.repository == 'nextcloud/desktop', or disable the "
-                               "workflow and list it in DISABLED_WORKFLOWS", path, i + 1)
+            cond = job_condition(lines, *block) if block else None
+            if not (cond and is_upstream_only(cond)):
+                res.fail(rule, f"job uses runner label {DEAD_LABEL}, which never gets a runner "
+                               "here, and its job-level if: does not keep it to upstream. Use "
+                               "ubuntu-latest, guard the job with "
+                               "github.repository == 'nextcloud/desktop' (&& is fine, "
+                               "|| and ! around it are not), or disable the workflow and list "
+                               "it in DISABLED_WORKFLOWS", path, i + 1)
 
 
 # --------------------------------------------------------------------------
@@ -519,27 +645,49 @@ def regex_sub(repo: Repo, path: str, pattern: str, new: str) -> dict[str, str]:
     return {path: out}
 
 
-UNGUARDED_WF = """name: upstream-new
-on: pull_request
-jobs:
-  lint:
-    runs-on: ubuntu-latest-low
-    steps:
-      - run: true
-"""
-
-GUARDED_WF = """name: upstream-guarded
-on: pull_request
-jobs:
-  lint:
-    if: github.repository == 'nextcloud/desktop'
-    runs-on: ubuntu-latest-low
-    steps:
-      - run: true
-"""
+def workflow(name: str, condition: str | None, step_condition: str | None = None) -> str:
+    """A one-job workflow on the dead label; condition may span lines (if: >)."""
+    job_if = f"    if: {condition}\n" if condition else ""
+    step_if = f"        if: {step_condition}\n" if step_condition else ""
+    return (f"name: {name}\non: pull_request\njobs:\n  lint:\n{job_if}"
+            f"    runs-on: ubuntu-latest-low\n    steps:\n      - run: true\n{step_if}")
 
 
-NEGATED_GUARD_WF = GUARDED_WF.replace("==", "!=").replace("upstream-guarded", "upstream-negated")
+GUARD = "github.repository == 'nextcloud/desktop'"
+PUSH = "github.event_name == 'push'"
+
+# Upstream-only jobs on ubuntu-latest-low: each must pass.
+GUARDED_WORKFLOWS = {
+    "plain ==": GUARD,
+    "inside ${{ }}": "${{ " + GUARD + " }}",
+    "owner ==": "github.repository_owner == 'nextcloud'",
+    "== && other": f"{GUARD} && github.event.pull_request.draft == false",
+    "!draft && == (XEN-494)": "${{ !github.event.pull_request.draft && " + GUARD + " }}",
+    "(==) && (other) (XEN-494)": f"({GUARD}) && ({PUSH})",
+    "== || owner == (XEN-494)": f"{GUARD} || github.repository_owner == 'nextcloud'",
+    "if: > block (XEN-494)": f">\n      {GUARD} &&\n      {PUSH}",
+    "plain scalar over two lines (XEN-494)": f"{GUARD} &&\n      {PUSH}",
+}
+
+# Jobs on ubuntu-latest-low that can run in this fork: each must be flagged.
+UNGUARDED_WORKFLOW_CASES = [
+    ("no if:", None, None),
+    ("negated guard (!=)", "github.repository != 'nextcloud/desktop'", None),
+    ("owner negated (!=)", "github.repository_owner != 'nextcloud'", None),
+    ("guard || other (XEN-494)", f"{GUARD} || {PUSH}", None),
+    ("!(guard) (XEN-494)", "${{ !(" + GUARD + ") }}", None),
+    ("!(guard && other) (XEN-494)", "${{ !(" + GUARD + " && " + PUSH + ") }}", None),
+    ("(guard || other) && x (XEN-494)",
+     f"({GUARD} || {PUSH}) && github.event.pull_request.draft == false", None),
+    ("(guard) || (other) (XEN-494)", f"({GUARD}) || ({PUSH})", None),
+    ("if: > block with || (XEN-494)", f">\n      {GUARD} ||\n      {PUSH}", None),
+    ("if: |- block with !(...) (XEN-494)", "|-\n      ${{ !(" + GUARD + ") }}", None),
+    ("plain scalar over two lines with || (XEN-494)", f"{GUARD} ||\n      {PUSH}", None),
+    ("guard inside a string literal",
+     "contains(github.event.pull_request.title, 'x github.repository == ''nextcloud/desktop'' y')", None),
+    ("guard only on a step", None, GUARD),
+    ("this fork's own name", "github.repository == 'Krateos-BV/files-desktop'", None),
+]
 
 
 def self_test(root: str) -> int:
@@ -598,11 +746,11 @@ def self_test(root: str) -> int:
                            r"\1- 'v*'")),
         ("tracked non-CalVer release version", "calver",
          lambda: {RELEASE_VERSION_FILE: "35.0.50\n"}),
-        ("new unguarded workflow on ubuntu-latest-low", "dead-runner-label",
-         lambda: {".github/workflows/upstream-new.yml": UNGUARDED_WF}),
-        ("job on ubuntu-latest-low behind a negated guard (!=)", "dead-runner-label",
-         lambda: {".github/workflows/upstream-negated.yml": NEGATED_GUARD_WF}),
     ]
+    for label, cond, step_cond in UNGUARDED_WORKFLOW_CASES:
+        wf = workflow("selftest-plant", cond, step_cond)
+        cases.append((f"ubuntu-latest-low job, {label}", "dead-runner-label",
+                      lambda wf=wf: {".github/workflows/xenia-selftest-plant.yml": wf}))
     failures = 0
 
     # The self-test proves the rules fire; whether this tree is clean is the
@@ -621,13 +769,14 @@ def self_test(root: str) -> int:
     else:
         print("ok   tree as checked out has no findings")
 
-    guarded = run(Repo(root, {".github/workflows/upstream-guarded.yml": GUARDED_WF}))
-    if any(f.rule == "dead-runner-label" and f.path.endswith("upstream-guarded.yml")
-           for f in guarded.findings):
-        print("FAIL a job guarded to nextcloud/desktop was flagged for ubuntu-latest-low")
-        failures += 1
-    else:
-        print("ok   guarded upstream job on ubuntu-latest-low passes")
+    # Negative cases: an upstream-only job on ubuntu-latest-low must pass.
+    for label, cond in GUARDED_WORKFLOWS.items():
+        got = run(Repo(root, {".github/workflows/upstream-guarded.yml": workflow("g", cond)}))
+        if any(f.path.endswith("upstream-guarded.yml") for f in got.findings):
+            print(f"FAIL upstream-only job ({label}) was flagged for ubuntu-latest-low")
+            failures += 1
+        else:
+            print(f"ok   upstream-only job ({label}) passes")
 
     for label, want_rule, make in cases:
         try:
@@ -653,7 +802,7 @@ def self_test(root: str) -> int:
                   f"{added or 'none'}")
             failures += 1
 
-    total = len(cases) + 1
+    total = len(cases) + len(GUARDED_WORKFLOWS)
     print(f"\nSelf-test: {total - failures}/{total} passed.")
     return 1 if failures else 0
 
