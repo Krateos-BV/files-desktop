@@ -179,6 +179,58 @@ class DeleteAndBinaryTests(unittest.TestCase):
             repo.cleanup()
 
 
+WORKFLOW = os.path.join(HERE, os.pardir, "workflows", "upstream-sync.yml")
+
+
+def discard_upstream_workflows(repo):
+    """What upstream-sync.yml does before the resolver runs: main's .github/workflows/ wins."""
+    run(repo.path, "git", "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".github/workflows/")
+    shutil.rmtree(os.path.join(repo.path, ".github", "workflows"), ignore_errors=True)
+    run(repo.path, "git", "checkout", "HEAD", "--", ".github/workflows/")
+
+
+class WorkflowOnlyConflictTests(unittest.TestCase):
+    """XEN-497: conflicts only under .github/workflows/ are not the resolver's work."""
+
+    def test_nothing_unmerged_exits_4_and_claims_nothing(self):
+        repo = conflicted_repo(
+            {".github/workflows/ci.yml": "on: push\n", "src/a.cpp": "a\n"},
+            {".github/workflows/ci.yml": "on: push # fork\n"},
+            {".github/workflows/ci.yml": "on: pull_request\n", "src/a.cpp": "a v2\n"})
+        try:
+            self.assertEqual(repo.unmerged(), [".github/workflows/ci.yml"])
+            discard_upstream_workflows(repo)
+            self.assertEqual(repo.unmerged(), [])
+            result = repo.resolve()
+            self.assertEqual(result.returncode, xenia_resolve.EXIT_NOTHING_UNMERGED, result.stdout + result.stderr)
+            self.assertIn("resolved nothing", result.stdout)
+            self.assertNotIn("resolved by rule", result.stdout)
+            self.assertEqual(repo.read(".github/workflows/ci.yml"), "on: push # fork\n")
+        finally:
+            repo.cleanup()
+
+    def test_workflow_and_covered_conflicts_credit_only_the_covered_file(self):
+        repo = conflicted_repo(
+            {".github/workflows/ci.yml": "on: push\n", "README.md": "r\n"},
+            {".github/workflows/ci.yml": "on: push # fork\n", "README.md": "r fork\n"},
+            {".github/workflows/ci.yml": "on: pull_request\n", "README.md": "r v2\n"})
+        try:
+            discard_upstream_workflows(repo)
+            result = repo.resolve()
+            self.assertEqual(result.returncode, xenia_resolve.EXIT_ALL_RESOLVED, result.stdout + result.stderr)
+            self.assertIn("1 conflicted file(s) resolved by rule", result.stdout)
+            self.assertNotIn(".github/workflows/ci.yml", result.stdout)
+        finally:
+            repo.cleanup()
+
+    def test_sync_workflow_maps_exit_4_to_workflows_only(self):
+        with open(WORKFLOW, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("4) STATUS=workflows-only ;;", text)
+        self.assertIn("0) STATUS=resolved ;;", text)
+        self.assertNotIn("all in files covered by", text)
+
+
 class GlobAndRulesTests(unittest.TestCase):
     def test_globs(self):
         g = xenia_resolve.glob_to_regex

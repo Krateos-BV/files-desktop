@@ -9,8 +9,10 @@ staged; every other unmerged path is left exactly as git left it, markers and
 all, for a human. Nothing is guessed: a rule that cannot be applied to a path
 (a binary file for ``ours-hunks``, a submodule) leaves that path to a human too.
 
-Exit status: 0 when no unmerged path is left, 3 when some are, 2 on a usage
-or rules-file error. A markdown report of what was done is written to
+Exit status: 0 when the resolver settled at least one unmerged path and none is
+left, 3 when some are left, 4 when there was no unmerged path to begin with (so
+nothing was resolved, and the caller must not credit the resolver; XEN-497), 2
+on a usage or rules-file error. A markdown report of what was done is written to
 ``--report`` when given, and always printed.
 """
 
@@ -26,6 +28,7 @@ STRATEGIES = ("ours", "theirs", "ours-hunks")
 EXIT_ALL_RESOLVED = 0
 EXIT_USAGE = 2
 EXIT_LEFT_FOR_HUMAN = 3
+EXIT_NOTHING_UNMERGED = 4
 GITLINK_MODE = "160000"
 
 
@@ -185,6 +188,10 @@ def resolve(rules):
 
 def report_markdown(resolved, left, rules_path):
     lines = ["## Conflict resolver (XEN-475)", ""]
+    if not resolved and not left:
+        lines.append(f"Rules: `{rules_path}`. No unmerged file was left when the resolver ran, "
+                     "so it resolved nothing.")
+        return "\n".join(lines) + "\n"
     lines.append(f"Rules: `{rules_path}`. {len(resolved)} conflicted file(s) resolved by rule, "
                  f"{len(left)} left for a human.")
     fence = "````"
@@ -224,7 +231,9 @@ def main(argv=None):
     if report_path:
         with open(report_path, "w", encoding="utf-8") as fh:
             fh.write(report)
-    return EXIT_LEFT_FOR_HUMAN if left else EXIT_ALL_RESOLVED
+    if left:
+        return EXIT_LEFT_FOR_HUMAN
+    return EXIT_ALL_RESOLVED if resolved else EXIT_NOTHING_UNMERGED
 
 
 if __name__ == "__main__":
