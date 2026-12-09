@@ -24,8 +24,11 @@ if (XENIA_RELEASE_VERSION)
     set(MSI_PRODUCT_NAME "${APPLICATION_NAME} ${XENIA_RELEASE_VERSION}")
     set(MSI_VERSION_DESC "${XENIA_RELEASE_VERSION} (client ${MIRALL_VERSION}, Git revision ${GIT_REVISION})")
 else()
+    # XEN-512: not MIRALL_HUMAN_VERSION_STRING, which is upstream's preversion
+    # ("35.1.0 alpha") whenever PATCH >= 50. Apps & features shows this comment,
+    # so it names the same client version as ProductVersion.
     set(MSI_PRODUCT_NAME "${APPLICATION_NAME}")
-    set(MSI_VERSION_DESC "${MIRALL_HUMAN_VERSION_STRING} (Git revision ${GIT_REVISION})")
+    set(MSI_VERSION_DESC "${MIRALL_VERSION} (Git revision ${GIT_REVISION})")
 endif()
 
 set(MSI_INSTALLER_FILENAME "${APPLICATION_SHORTNAME}-${VERSION}${VERSION_SUFFIX}-${MSI_BUILD_ARCH}.msi")
