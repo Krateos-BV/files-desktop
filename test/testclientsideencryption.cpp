@@ -141,7 +141,16 @@ private Q_SLOTS:
         // GIVEN
         const auto encryptionKey = QByteArrayLiteral("foo");
         const auto originalData = QByteArrayLiteral("bar");
-        const auto cipher = convertToOldStorageFormat(EncryptionHelper::encryptStringSymmetric(encryptionKey, originalData));
+        // The old storage format joins base64 parts with "fA==" (base64 of '|'). A random IV whose
+        // last byte is 0x7C also encodes to a part ending in "fA==", which the old format cannot tell
+        // apart from a separator, so about 1 run in 256 failed. Such a cipher has no unambiguous
+        // old-format form, so draw a new one until the joined string holds exactly one separator.
+        QByteArray cipher;
+        do {
+            const auto newFormatCipher = EncryptionHelper::encryptStringSymmetric(encryptionKey, originalData);
+            QVERIFY(!newFormatCipher.isEmpty());
+            cipher = convertToOldStorageFormat(newFormatCipher);
+        } while (cipher.count(QByteArrayLiteral("fA==")) != 1);
 
         // WHEN
         const auto data = EncryptionHelper::decryptStringSymmetric(encryptionKey, cipher);
