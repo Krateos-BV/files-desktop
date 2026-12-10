@@ -77,6 +77,77 @@ foreach ($f in @($appExe, $appIcon, 'NCContextMenu.dll', 'NCOverlays.dll')) {
     if (-not (Test-Path (Join-Path $stage $f))) { throw "Staged install dir is missing $f" }
 }
 
+# XEN-513: craft's archive\bin also holds the build and test tooling of the
+# dependencies (gettext/glib/ICU/libpng/libxml2/pcre2 scripts, Qt's qt-cmake*.bat and
+# *.py helpers, Qt Test and ICU test libraries). End users never need them, and
+# scripts in Program Files are executable content. Drop them before harvesting.
+$toolingRules = @(
+    # Scripts by extension, at any depth: nothing in the client runs them.
+    @{ Why = 'script'; Match = { param($f) $f.Extension -in '.bat', '.cmd', '.py', '.pl', '.sh' } },
+    # Extensionless scripts (autopoint, gettextize, *-config, gdbus-codegen,
+    # glib-mkenums, ...): recognised by their #! line, so no binary is touched.
+    @{ Why = 'shebang script'; Match = {
+        param($f)
+        if ($f.Extension -ne '' -and $f.Name -notlike '*-config') { return $false }
+        $fs = [System.IO.File]::OpenRead($f.FullName)
+        try { $b = New-Object byte[] 2; $n = $fs.Read($b, 0, 2) } finally { $fs.Dispose() }
+        return ($n -eq 2 -and $b[0] -eq 0x23 -and $b[1] -eq 0x21)
+    } },
+    # Test frameworks: Qt Test, Qt Quick Test and ICU's test and tool-util libraries.
+    @{ Why = 'test/tool library'; Match = { param($f) $f.Name -match '^(Qt6(Quick)?Test[d]?\.dll|icu(test|tu)\d*[d]?\.dll)$' } },
+    # Link-time and packaging metadata.
+    @{ Why = 'build metadata'; Match = { param($f) $f.Extension -in '.lib', '.a', '.prl', '.pc', '.cmake' } }
+)
+$removed = @()
+foreach ($f in @(Get-ChildItem $stage -File -Recurse)) {
+    foreach ($rule in $toolingRules) {
+        if (& $rule.Match $f) {
+            $removed += [pscustomobject]@{ Path = $f.FullName.Substring($stage.Length + 1); Why = $rule.Why; Name = $f.Name }
+            Remove-Item $f.FullName -Force
+            break
+        }
+    }
+}
+# The QML test module (QtTest, quicktestplugin.dll) only loads Qt6QuickTest.dll,
+# which is gone now. Drop the whole module directory, wherever craft put it.
+foreach ($qmlTest in @(Get-ChildItem $stage -Directory -Recurse -Filter 'QtTest' |
+        Where-Object { Get-ChildItem $_.FullName -File -Filter 'quicktestplugin*.dll' })) {
+    Get-ChildItem $qmlTest.FullName -File -Recurse | ForEach-Object {
+        $removed += [pscustomobject]@{ Path = $_.FullName.Substring($stage.Length + 1); Why = 'QML test module'; Name = $_.Name }
+    }
+    Remove-Item $qmlTest.FullName -Recurse -Force
+}
+# And the plugin itself, if it sits outside a QtTest directory.
+foreach ($f in @(Get-ChildItem $stage -File -Recurse -Filter 'quicktestplugin*.dll')) {
+    $removed += [pscustomobject]@{ Path = $f.FullName.Substring($stage.Length + 1); Why = 'QML test module'; Name = $f.Name }
+    Remove-Item $f.FullName -Force
+}
+Write-Host ":: Removed $($removed.Count) build/test tooling files from the install dir (XEN-513)"
+$removed | Sort-Object Why, Path | ForEach-Object { Write-Host ("   {0,-18} {1}" -f $_.Why, $_.Path) }
+# A removed library must not be needed by anything that stays. PE import tables
+# name their DLLs in ASCII, so a byte search of every remaining binary is enough.
+$removedDlls = @($removed | Where-Object { $_.Name -like '*.dll' } | ForEach-Object { $_.Name })
+if ($removedDlls) {
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $refs = @()
+    foreach ($bin in @(Get-ChildItem $stage -File -Recurse -Include '*.dll', '*.exe')) {
+        $text = $latin1.GetString([System.IO.File]::ReadAllBytes($bin.FullName))
+        foreach ($d in $removedDlls) {
+            if ($text.IndexOf($d, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $refs += "$($bin.FullName.Substring($stage.Length + 1)) -> $d"
+            }
+        }
+    }
+    if ($refs) { throw "Remaining binaries reference libraries XEN-513 removed: $($refs -join '; ')" }
+}
+foreach ($f in @($appExe, $appIcon, 'NCContextMenu.dll', 'NCOverlays.dll', 'Qt6Core.dll')) {
+    if (-not (Test-Path (Join-Path $stage $f))) { throw "XEN-513 tooling removal took $f" }
+}
+$staged = @(Get-ChildItem $stage -File -Recurse | ForEach-Object { $_.FullName.Substring($stage.Length + 1) } | Sort-Object)
+Write-Host "::group::Staged install dir: $($staged.Count) files"
+$staged | ForEach-Object { Write-Host "   $_" }
+Write-Host '::endgroup::'
+
 # make-msi.bat calls uuidgen for the per-build ProductCode; it ships with the Windows SDK.
 $uuidgen = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\uuidgen.exe' -ErrorAction SilentlyContinue |
     Sort-Object FullName -Descending | Select-Object -First 1
