@@ -15,6 +15,7 @@
 #include "vfs_cfapi.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QEventLoop>
 #include <QFileInfo>
@@ -789,6 +790,51 @@ QString retrieveWindowsSid()
     return {};
 }
 
+static QString syncRootIdFor(const QString &providerName,
+                             const QString &windowsSid,
+                             const QString &accountDisplayName,
+                             const QString &folderAlias,
+                             const QString &syncRootPath)
+{
+    // The folder alias is only unique inside one config dir. Two config dirs for the same account (--confdir) both use alias "1",
+    // so a hash of the sync root path is appended to keep each sync folder on its own SyncRootManager key (XEN-380).
+    // Windows paths are case-insensitive, so the hash is taken over the lower-cased native path.
+    const auto normalizedPath = QDir::toNativeSeparators(syncRootPath).toLower();
+    const auto pathHash = QString::fromLatin1(QCryptographicHash::hash(normalizedPath.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
+    return QStringLiteral("%1!%2!%3!%4!%5").arg(providerName, windowsSid, accountDisplayName, folderAlias, pathHash);
+}
+
+static void deleteStaleSyncRootRegistryKeys(const QString &providerName,
+                                            const QString &windowsSid,
+                                            const QString &accountDisplayName,
+                                            const QString &currentSyncRootId,
+                                            const QString &syncRootPath)
+{
+    // Removes keys an older build wrote for this same sync folder under another ID (e.g. "...!account!1"),
+    // so an upgraded install does not keep a second entry for the folder.
+    const auto currentUserSyncRootIdPattern = QStringLiteral("%1!%2!%3!").arg(providerName, windowsSid, accountDisplayName);
+
+    QStringList staleSyncRootIds;
+    OCC::Utility::registryWalkSubKeys(HKEY_LOCAL_MACHINE, syncRootManagerRegKey, [&](HKEY, const QString &syncRootId) {
+        if (syncRootId == currentSyncRootId || !syncRootId.startsWith(currentUserSyncRootIdPattern)) {
+            return;
+        }
+        const QString syncRootIdUserSyncRootsRegistryKey = syncRootManagerRegKey + QStringLiteral("\\") + syncRootId + QStringLiteral(R"(\UserSyncRoots\)");
+        if (OCC::Utility::registryGetKeyValue(HKEY_LOCAL_MACHINE, syncRootIdUserSyncRootsRegistryKey, windowsSid).toString() == syncRootPath) {
+            staleSyncRootIds.append(syncRootId);
+        }
+    });
+
+    for (const auto &staleSyncRootId : std::as_const(staleSyncRootIds)) {
+        const QString staleSyncRootIdRegistryKey = syncRootManagerRegKey + QStringLiteral("\\") + staleSyncRootId;
+        if (OCC::Utility::registryDeleteKeyTree(HKEY_LOCAL_MACHINE, staleSyncRootIdRegistryKey)) {
+            qCInfo(lcCfApiWrapper) << "Removed stale sync root registry key" << staleSyncRootIdRegistryKey << "for" << syncRootPath;
+        } else {
+            qCWarning(lcCfApiWrapper) << "Failed to remove stale sync root registry key" << staleSyncRootIdRegistryKey << "for" << syncRootPath;
+        }
+    }
+}
+
 bool createSyncRootRegistryKeys(const QString &providerName,
                                 const QString &folderAlias,
                                 const QString &navigationPaneClsid,
@@ -805,11 +851,11 @@ bool createSyncRootRegistryKeys(const QString &providerName,
         return false;
     }
 
-    // syncRootId should be: [storage provider ID]![Windows SID]![Account ID]![FolderAlias] (FolderAlias is a custom part added here to be able to register
-    // multiple sync folders for the same account) folder registry keys go like:
-    // Nextcloud!S-1-5-21-2096452760-2617351404-2281157308-1001!user@nextcloud.lan:8080!0,
-    // Nextcloud!S-1-5-21-2096452760-2617351404-2281157308-1001!user@nextcloud.lan:8080!1, etc. for each sync folder
-    const auto syncRootId = QStringLiteral("%1!%2!%3!%4").arg(providerName).arg(windowsSid).arg(accountDisplayName).arg(folderAlias);
+    // syncRootId should be: [storage provider ID]![Windows SID]![Account ID]![FolderAlias]![PathHash] (FolderAlias and PathHash are custom parts added
+    // here to be able to register multiple sync folders for the same account, also from several config dirs) folder registry keys go like:
+    // Nextcloud!S-1-5-21-2096452760-2617351404-2281157308-1001!user@nextcloud.lan:8080!0!<16 hex chars>,
+    // Nextcloud!S-1-5-21-2096452760-2617351404-2281157308-1001!user@nextcloud.lan:8080!1!<16 hex chars>, etc. for each sync folder
+    const auto syncRootId = syncRootIdFor(providerName, windowsSid, accountDisplayName, folderAlias, syncRootPath);
     const QString providerSyncRootIdRegistryKey = syncRootManagerRegKey + QStringLiteral("\\") + syncRootId;
     const QString providerSyncRootIdUserSyncRootsRegistryKey = providerSyncRootIdRegistryKey + QStringLiteral(R"(\UserSyncRoots\)");
 
@@ -852,6 +898,8 @@ bool createSyncRootRegistryKeys(const QString &providerName,
     }
 
     qCInfo(lcCfApiWrapper) << "Successfully set Registry keys for shell integration at:" << providerSyncRootIdRegistryKey << ". Progress bar will work.";
+
+    deleteStaleSyncRootRegistryKeys(providerName, windowsSid, accountDisplayName, syncRootId, syncRootPath);
 
     return true;
 }
@@ -933,7 +981,7 @@ OCC::Result<void, QString> OCC::CfApiWrapper::registerSyncRoot(const QString &pa
     }
 }
 
-void unregisterSyncRootShellExtensions(const QString &providerName, const QString &folderAlias, const QString &accountDisplayName)
+void unregisterSyncRootShellExtensions(const QString &providerName, const QString &folderAlias, const QString &accountDisplayName, const QString &syncRootPath)
 {
     const auto windowsSid = retrieveWindowsSid();
     Q_ASSERT(!windowsSid.isEmpty());
@@ -942,7 +990,7 @@ void unregisterSyncRootShellExtensions(const QString &providerName, const QStrin
         return;
     }
 
-    const auto syncRootId = QStringLiteral("%1!%2!%3!%4").arg(providerName).arg(windowsSid).arg(accountDisplayName).arg(folderAlias);
+    const auto syncRootId = syncRootIdFor(providerName, windowsSid, accountDisplayName, folderAlias, syncRootPath);
 
     const QString providerSyncRootIdRegistryKey = syncRootManagerRegKey + QStringLiteral("\\") + syncRootId;
 
