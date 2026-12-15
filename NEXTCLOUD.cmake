@@ -38,7 +38,7 @@ set( APPLICATION_HELP_URL   "https://xeniacloud.eu" CACHE STRING "URL for the he
 # provides the matching SDK), so we gate the modern pipeline on the build
 # environment. Older environments — and branded customer builds, which use a
 # different APPLICATION_NAME and ship their own colourful icon SVG — fall back
-# to the historical Inkscape + ECM (ecm_add_app_icon) .icns pipeline instead.
+# to the historical ECM (ecm_add_app_icon) .icns pipeline instead.
 #
 # The Xcode/actool version is the real capability gate; the macOS check is a
 # coarse secondary guard. Detection runs every configure and is intentionally
@@ -197,6 +197,9 @@ if(WIN32)
 
     # MSI Upgrade Code (without brackets)
     set( WIN_MSI_UPGRADE_CODE                "DC291C60-54AB-4039-ADB3-9947ACCEF79A" )
+
+    # UpgradeCode (without brackets) of a legacy MSI product to replace set via brander
+    set( WIN_MSI_LEGACY_UPGRADE_CODE         "" )
 
     # Windows build options
     option( BUILD_WIN_MSI "Build MSI scripts and helper DLL" OFF )

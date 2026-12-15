@@ -3,10 +3,15 @@
 
 import Foundation
 
+<<<<<<< HEAD
 /// Backstop for waits that a passing test satisfies at once; it bounds only a hung test.
 /// XEN-505: 5 s was tight enough to fail healthy tests when the CI host was busy (Mac Mini A,
 /// 8 Dec 2026, a waiter registration took longer than 5 s). Suites keep their own `.timeLimit`.
 let asyncTestTimeout: Duration = .seconds(30)
+=======
+let asyncTestTimeout: Duration = .seconds(5)
+let progressCancellationTimeout: Duration = .seconds(15)
+>>>>>>> cb77c63ff8fe9a895b7cd926a2947bd3e4ee64c4
 
 /// Returns false if cancellation never reaches the operation before the test timeout.
 func waitForCancellation(timeout: Duration = asyncTestTimeout) async -> Bool {

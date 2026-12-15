@@ -79,7 +79,7 @@ final class MissingIdentifierCrashGuardTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(items.map(\.itemIdentifier.rawValue), ["valid-id"])
     }
 
-    func testChangeBatchSkipsEmptyOcIdDeletions() throws {
+    func testChangeBatchSkipsEmptyOcIdDeletions() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let enumerator = try Enumerator(
             enumeratedItemIdentifier: .workingSet,
@@ -92,6 +92,8 @@ final class MissingIdentifierCrashGuardTests: NextcloudFileProviderKitTestCase {
 
         let valid = SendableItemMetadata(ocId: "del-valid", fileName: "a.txt", account: Self.account)
         let poison = SendableItemMetadata(ocId: "", fileName: "b.txt", account: Self.account)
+        let finished = expectation(description: "The batch is finished.")
+        observer.beforeFinishEnumeratingChanges = { finished.fulfill() }
 
         enumerator.completeChangesBatch(
             observer,
@@ -105,6 +107,7 @@ final class MissingIdentifierCrashGuardTests: NextcloudFileProviderKitTestCase {
             dbManager: dbManager
         )
 
+        await fulfillment(of: [finished], timeout: 5)
         XCTAssertEqual(observer.deletedItemIdentifiers.map(\.rawValue), ["del-valid"])
     }
 
