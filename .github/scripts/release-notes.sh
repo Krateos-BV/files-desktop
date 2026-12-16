@@ -6,38 +6,32 @@
 #
 #   release-notes.sh upstream <prev-tag> <tag> [<git-dir>]
 #
-# Lists the upstream (Nextcloud) commits that came in with the sync merges between
-# <prev-tag> and <tag>: for every first-parent merge in the range whose subject says
-# "Upstream sync" or whose branch is sync/upstream-*, the non-merge commits on the
-# merged side (M^1..M^2). Capped at 150 lines. Prints nothing when there are none.
-# An empty <prev-tag> means "no earlier release": prints nothing (the PR list from
-# GitHub's generated notes covers that case).
-
-set -euo pipefail
+# Lists the upstream (Nextcloud) commits that came in between <prev-tag> and <tag>.
+# Detection is structural, not by subject or branch name. For every first-parent
+# merge M in the range, look at the merge commits X inside the merged side
+# (M^1..M^2). X is an upstream merge when its second parent is not already in main's
+# history (not an ancestor of M^1): that excludes "merge main into the branch"
+# merges. The upstream commits are the non-merge commits of X^2 that X^1 did not
+# have, minus anything already in M^1. Capped at 150 lines. Prints nothing when
+# there are none or when <prev-tag> is empty (the PR list from GitHub's generated
+# notes covers that case).
 
 upstream() {
-	local prev="$1" tag="$2" dir="${3:-.}" m n=0 total=0 cap=150 out=""
+	local prev="$1" tag="$2" dir="${3:-.}" m x all total cap=150
 	[ -n "$prev" ] || return 0
+	all=$(mktemp); trap 'rm -f "$all"' RETURN
 	while read -r m; do
-		local subj
-		subj=$(git -C "$dir" log -1 --format=%s "$m")
-		case "$subj" in
-			*[Uu]pstream\ sync*|*sync/upstream-*) ;;
-			*) continue ;;
-		esac
-		while read -r line; do
-			[ -n "$line" ] || continue
-			total=$((total + 1))
-			if [ "$n" -lt "$cap" ]; then
-				out+="- ${line}"$'\n'
-				n=$((n + 1))
-			fi
-		done < <(git -C "$dir" log --no-merges --format='%h %s' "${m}^1..${m}^2")
+		while read -r x; do
+			if git -C "$dir" merge-base --is-ancestor "${x}^2" "${m}^1"; then continue; fi
+			git -C "$dir" log --no-merges --format='%h %s' "${x}^2" --not "${x}^1" "${m}^1" >> "$all"
+		done < <(git -C "$dir" rev-list --merges "${m}^1..${m}^2")
 	done < <(git -C "$dir" rev-list --first-parent --merges "${prev}..${tag}")
+	awk '!seen[$1]++' "$all" > "$all.u"; mv "$all.u" "$all"
+	total=$(wc -l < "$all")
 	[ "$total" -gt 0 ] || return 0
 	echo "### Upstream changes included"
 	echo
-	printf '%s' "$out"
+	head -n "$cap" "$all" | sed 's/^/- /'
 	if [ "$total" -gt "$cap" ]; then
 		echo "- ... and $((total - cap)) more upstream commits."
 	fi
