@@ -109,17 +109,19 @@ jobs:
           ctest --output-on-failure --output-junit testResult-permissions.xml -R '^PermissionsTest$' --repeat until-pass:3
 
       # XEN-529 diagnostics: 5 QML tests SEGFAULT with no stack trace in the CTest output.
-      # Print the exact command and a debugger backtrace for the first failing test.
+      # Re-run the failing tests directly (same command and environment as CTest) under lldb.
       - name: Diagnose QML test crash (XEN-529)
         if: failure()
         continue-on-error: true
         run: |
           cd ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}/build/nextcloud-client/work/build
-          ctest -R '^AssistantQmlTest$' -V || true
-          for t in AssistantQmlTest SearchQmlTest; do
-            bin=$(find . -path "*bin/$t.app/Contents/MacOS/$t" -o -path "*bin/$t" -type f | head -1)
-            echo "=== $t -> $bin"
-            [ -n "$bin" ] && QT_DEBUG_PLUGINS=1 lldb --batch -o "process launch -s" -o "process handle SIGSEGV -s true -n true -p true" -o "continue" -o "bt 40" -o "thread backtrace all" -- "$bin" 2>&1 | tail -150
+          for t in AssistantQmlTest WindowCloseQmlTest UnifiedSearchPeopleModelTest SearchQmlTest; do
+            echo "=== $t"
+            cmd=$(ctest -R "^$t\$" -V 2>&1 | sed -n 's/^[0-9]*: Test command: //p' | head -1)
+            echo "command: $cmd"
+            wd=$(ctest -R "^$t\$" -V 2>&1 | sed -n 's/^[0-9]*: Working Directory: //p' | head -1)
+            (cd "$wd" && set -- $cmd && export QT_QPA_PLATFORM=offscreen && "$@" >/tmp/x529-$t.out 2>&1; echo "direct run exit=$?"; tail -5 /tmp/x529-$t.out)
+            (cd "$wd" && set -- $cmd && lldb --batch -o "process launch -s -v QT_QPA_PLATFORM=offscreen -- ${*:2}" -o "continue" -o "bt 40" -o "register read pc lr sp" -- "$1" 2>&1 | grep -vE "qt.core.plugin|^\s*[\"{}]|IID|MetaData|Keys|archlevel|className|debug|version|offscreen\"|minimal\"|cocoa\"|Connection\]|linkd" | tail -80)
           done
           ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -5
-          for f in $(ls -t "$HOME/Library/Logs/DiagnosticReports"/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 6000 "$f"; done
+          for f in $(ls -t "$HOME/Library/Logs/DiagnosticReports"/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 8000 "$f"; done
