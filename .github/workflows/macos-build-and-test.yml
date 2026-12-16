@@ -107,3 +107,19 @@ jobs:
           # regression rather than the known race).
           ctest --output-on-failure --output-junit testResult.xml -E '^PermissionsTest$'
           ctest --output-on-failure --output-junit testResult-permissions.xml -R '^PermissionsTest$' --repeat until-pass:3
+
+      # XEN-529 diagnostics: 5 QML tests SEGFAULT with no stack trace in the CTest output.
+      # Print the exact command and a debugger backtrace for the first failing test.
+      - name: Diagnose QML test crash (XEN-529)
+        if: failure()
+        continue-on-error: true
+        run: |
+          cd ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}/build/nextcloud-client/work/build
+          ctest -R '^AssistantQmlTest$' -V || true
+          for t in AssistantQmlTest SearchQmlTest; do
+            bin=$(find . -path "*bin/$t.app/Contents/MacOS/$t" -o -path "*bin/$t" -type f | head -1)
+            echo "=== $t -> $bin"
+            [ -n "$bin" ] && QT_DEBUG_PLUGINS=1 lldb --batch -o "process launch -s" -o "process handle SIGSEGV -s true -n true -p true" -o "continue" -o "bt 40" -o "thread backtrace all" -- "$bin" 2>&1 | tail -150
+          done
+          ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -5
+          for f in $(ls -t "$HOME/Library/Logs/DiagnosticReports"/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 6000 "$f"; done
