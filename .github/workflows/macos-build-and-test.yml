@@ -122,7 +122,6 @@ jobs:
             echo "command: $cmd"
             wd=$(ctest -R "^$t\$" -V 2>&1 | sed -n 's/^[0-9]*: Working Directory: //p' | head -1)
             (cd "$wd" && set -- $cmd && export QT_QPA_PLATFORM=offscreen && "$@" >/tmp/x529-$t.out 2>&1; echo "direct run exit=$?"; tail -5 /tmp/x529-$t.out)
-            (cd "$wd" && set -- $cmd && lldb --batch -o "process launch -s -v QT_QPA_PLATFORM=offscreen -- ${*:2}" -o "continue" -o "bt 40" -o "register read pc lr sp" -- "$1" 2>&1 | grep -vE "qt.core.plugin|^\s*[\"{}]|IID|MetaData|Keys|archlevel|className|debug|version|offscreen\"|minimal\"|cocoa\"|Connection\]|linkd" | tail -80)
           done
           cat > /tmp/x529-ips.py <<'PY'
           import json,sys
@@ -135,5 +134,6 @@ jobs:
               im=imgs[f["imageIndex"]]
               print("%2d %-40s %s +%s" % (n, im.get("name","?"), f.get("symbol","?"), f.get("symbolLocation","?")))
           PY
-          ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -5
-          for f in $(ls -t "$HOME/Library/Logs/DiagnosticReports"/*.ips 2>/dev/null | head -4); do python3 /tmp/x529-ips.py "$f"; done
+          sleep 30  # ReportCrash writes the .ips asynchronously
+          ls -t "$HOME/Library/Logs/DiagnosticReports" | grep -c ips
+          for f in $(ls -t "$HOME/Library/Logs/DiagnosticReports"/*QmlTest*.ips "$HOME/Library/Logs/DiagnosticReports"/UnifiedSearch*.ips 2>/dev/null | grep -v "\.000\.ips" | head -6); do python3 /tmp/x529-ips.py "$f"; done
