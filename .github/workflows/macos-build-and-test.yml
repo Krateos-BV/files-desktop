@@ -124,5 +124,16 @@ jobs:
             (cd "$wd" && set -- $cmd && export QT_QPA_PLATFORM=offscreen && "$@" >/tmp/x529-$t.out 2>&1; echo "direct run exit=$?"; tail -5 /tmp/x529-$t.out)
             (cd "$wd" && set -- $cmd && lldb --batch -o "process launch -s -v QT_QPA_PLATFORM=offscreen -- ${*:2}" -o "continue" -o "bt 40" -o "register read pc lr sp" -- "$1" 2>&1 | grep -vE "qt.core.plugin|^\s*[\"{}]|IID|MetaData|Keys|archlevel|className|debug|version|offscreen\"|minimal\"|cocoa\"|Connection\]|linkd" | tail -80)
           done
+          cat > /tmp/x529-ips.py <<'PY'
+          import json,sys
+          raw=open(sys.argv[1]).read().split("\n",1)
+          d=json.loads(raw[1])
+          imgs=d["usedImages"]
+          th=d["threads"][d.get("faultingThread",0)]
+          print(sys.argv[1], d["exception"], "thread", th.get("id"), th.get("queue"))
+          for n,f in enumerate(th["frames"][:30]):
+              im=imgs[f["imageIndex"]]
+              print("%2d %-40s %s +%s" % (n, im.get("name","?"), f.get("symbol","?"), f.get("symbolLocation","?")))
+          PY
           ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -5
-          for f in $(ls -t "$HOME/Library/Logs/DiagnosticReports"/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 8000 "$f"; done
+          for f in $(ls -t "$HOME/Library/Logs/DiagnosticReports"/*.ips 2>/dev/null | head -4); do python3 /tmp/x529-ips.py "$f"; done
