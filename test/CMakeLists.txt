@@ -139,6 +139,16 @@ nextcloud_add_test(UnifiedSearchListmodel)
 nextcloud_add_test(AssistantController)
 target_sources(AssistantControllerTest PRIVATE assistant/fakeassistantclient.cpp)
 nextcloud_add_test(AssistantModels)
+# Tests that run on the offscreen QPA plugin. XEN-529: on macOS the offscreen plugin takes
+# its event dispatcher from QtGenericUnixDispatcher, which uses GLib when the Qt build has
+# it. In the macOS CI runs since 16 Dec 2026 (Craft binary cache rebuilt 15 Dec) libglib
+# jumps to a null function pointer in g_unix_open_pipe inside QGuiApplication's constructor,
+# so every test on this plugin segfaulted. QT_NO_GLIB=1 selects Qt's own unix dispatcher. The shipped
+# client uses the cocoa plugin and its CoreFoundation dispatcher and is not affected.
+set(NEXTCLOUD_TEST_OFFSCREEN_ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(APPLE)
+    list(APPEND NEXTCLOUD_TEST_OFFSCREEN_ENVIRONMENT "QT_NO_GLIB=1")
+endif()
 add_executable(AssistantQmlTest
     qml/assistant/assistantqmltestrunner.cpp
     assistant/fakeassistantclient.cpp
@@ -154,7 +164,7 @@ add_test(NAME AssistantQmlTest
     COMMAND AssistantQmlTest -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/assistant/testassistant.qml"
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
-set_tests_properties(AssistantQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(AssistantQmlTest PROPERTIES ENVIRONMENT "${NEXTCLOUD_TEST_OFFSCREEN_ENVIRONMENT}")
 add_executable(WindowCloseQmlTest
     qml/windowclose/windowcloseqmltestrunner.cpp
 )
@@ -167,11 +177,11 @@ add_test(NAME WindowCloseQmlTest
     COMMAND WindowCloseQmlTest -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/windowclose/testwindowclose.qml"
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
-set_tests_properties(WindowCloseQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(WindowCloseQmlTest PROPERTIES ENVIRONMENT "${NEXTCLOUD_TEST_OFFSCREEN_ENVIRONMENT}")
 nextcloud_add_test(UnifiedSearchPeopleModel)
 target_link_libraries(UnifiedSearchListmodelTest PRIVATE nextcloudGuiSearch)
 target_link_libraries(UnifiedSearchPeopleModelTest PRIVATE nextcloudGuiSearch)
-set_tests_properties(UnifiedSearchPeopleModelTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(UnifiedSearchPeopleModelTest PROPERTIES ENVIRONMENT "${NEXTCLOUD_TEST_OFFSCREEN_ENVIRONMENT}")
 nextcloud_add_test(ActivityListModel)
 nextcloud_add_test(SortedActivityListModel)
 nextcloud_add_test(ActivityData)
@@ -203,7 +213,7 @@ add_test(NAME AccountWizardWindowQmlTest
         -import "${CMAKE_SOURCE_DIR}/theme"
         -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/accountwizard/tst_accountwizardwindow.qml"
 )
-set_tests_properties(AccountWizardWindowQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(AccountWizardWindowQmlTest PROPERTIES ENVIRONMENT "${NEXTCLOUD_TEST_OFFSCREEN_ENVIRONMENT}")
 add_executable(SearchQmlTest qml/search/searchqmltestrunner.cpp)
 target_link_libraries(SearchQmlTest PRIVATE nextcloudCore nextcloudGuiSearch nextcloudGuiSearchplugin Qt::QuickTest)
 target_compile_definitions(SearchQmlTest PRIVATE
@@ -217,7 +227,7 @@ add_test(NAME SearchQmlTest
     COMMAND SearchQmlTest -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/search/testsearch.qml"
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
-set_tests_properties(SearchQmlTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(SearchQmlTest PROPERTIES ENVIRONMENT "${NEXTCLOUD_TEST_OFFSCREEN_ENVIRONMENT}")
 nextcloud_add_test(TalkReply)
 nextcloud_add_test(LockFile)
 nextcloud_add_test(ShareModel)
