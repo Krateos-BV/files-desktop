@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 XeniaCloud
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Release checks self-test
+
+# XEN-478: the release job publishes a draft only if the checksum and macOS gates
+# pass. This proves the gates on every change to them, including the forced
+# mismatch cases that must fail (which is what leaves a release as a draft).
+
+on:
+  pull_request:
+    paths:
+      - '.github/scripts/release-checksums.sh'
+      - '.github/scripts/release-gate.sh'
+      - '.github/scripts/release-notes.sh'
+      - '.github/scripts/test-release-checks.sh'
+      - '.github/workflows/xenia-release-checks-selftest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xenia-release-checks-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the gate tests
+        run: .github/scripts/test-release-checks.sh
