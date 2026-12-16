@@ -7,10 +7,10 @@
 # holds the Xenia release version: the CalVer tag is the release name, and
 # xenia-release.yml hands it to the build (xenia-release-version.txt). So the prep is:
 #
-#   1. Dispatch this workflow on main. It works out the next CalVer version (see
-#      .github/scripts/next-calver.sh), refuses if main is not the tip a release can
-#      be cut from, and starts the signed dispatch build on main (xenia-release.yml
-#      workflow_dispatch: it signs and notarises, creates no release and needs no tag).
+#   1. Dispatch this workflow on main (it refuses any other ref). It works out the
+#      next CalVer version (see .github/scripts/next-calver.sh) and starts the signed
+#      dispatch build on main (xenia-release.yml workflow_dispatch: it signs and
+#      notarises, creates no release and needs no tag).
 #   2. The run summary names the version, the commit and the tag command.
 #
 # By default the build does not claim the release version, so it is the normal
