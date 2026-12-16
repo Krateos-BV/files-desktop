@@ -1,0 +1,111 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# XEN-479: prepares a Files release up to, and not including, the tag.
+#
+# Unlike talk-desktop there is no version bump PR here, because no file in this repo
+# holds the Xenia release version: the CalVer tag is the release name, and
+# xenia-release.yml hands it to the build (xenia-release-version.txt). So the prep is:
+#
+#   1. Dispatch this workflow on main (it refuses any other ref). It works out the
+#      next CalVer version (see .github/scripts/next-calver.sh) and starts the signed
+#      dispatch build on main (xenia-release.yml workflow_dispatch: it signs and
+#      notarises, creates no release and needs no tag).
+#   2. The run summary names the version, the commit and the tag command.
+#
+# By default the build does not claim the release version, so it is the normal
+# signed test build and the in-app update check stays off. Set claim_version to build
+# it as that release (XEN-341), for a test of what the tagged build will report.
+#
+# Still by hand, on purpose: the real login test of the artifact, and pushing the
+# tag. This workflow never creates, moves or pushes a tag, never touches a release,
+# and reads no signing secret.
+name: Xenia Files Release Prep
+
+on:
+  workflow_dispatch:
+    inputs:
+      claim_version:
+        description: >-
+          Build the artifact as the next release version (the XEN-341 test input),
+          so About shows it and the update check is on. Leave off for a normal
+          signed test build.
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: xenia-files-release-prep
+  cancel-in-progress: false
+
+jobs:
+  start-signed-build:
+    name: Work out the version and start the signed build on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CLAIM: ${{ inputs.claim_version }}
+    steps:
+      - name: Only from main
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow on main (got ${GITHUB_REF})."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Work out the next version
+        id: version
+        run: |
+          set -euo pipefail
+          next=$(.github/scripts/next-calver.sh files)
+          echo "Next release version: ${next} (commit ${GITHUB_SHA})"
+          echo "next=${next}" >> "${GITHUB_OUTPUT}"
+
+      - name: Dispatch the signed build on main
+        env:
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          since=$(date -u +%FT%TZ)
+          args=(--repo "${GITHUB_REPOSITORY}" --ref main)
+          if [ "${CLAIM}" = "true" ]; then
+            args+=(-f "test_release_version=${NEXT}")
+          fi
+          gh workflow run xenia-release.yml "${args[@]}"
+          # The dispatch API returns nothing, so look the run up.
+          run_url=""
+          for _ in 1 2 3 4 5 6; do
+            sleep 5
+            run_url=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/actions/workflows/xenia-release.yml/runs" \
+              -f event=workflow_dispatch -f branch=main -f "created=>=${since}" -f per_page=1 \
+              --jq '.workflow_runs[0].html_url // empty')
+            [ -z "${run_url}" ] || break
+          done
+          run_url="${run_url:-https://github.com/${GITHUB_REPOSITORY}/actions/workflows/xenia-release.yml}"
+          {
+            echo "### Release prep v${NEXT}"
+            echo "Signed build: ${run_url}"
+            echo "Commit built: \`${GITHUB_SHA}\`"
+            echo "Claims the release version: ${CLAIM}"
+            echo
+            echo "After the build is green and the real login test passes, Vasilis tags the commit that was tested:"
+            echo
+            echo '```'
+            echo "git fetch origin main"
+            echo "git tag v${NEXT} ${GITHUB_SHA}"
+            echo "git push origin v${NEXT}"
+            echo '```'
+            echo
+            echo "If main has moved on since, tag the commit above, not the new tip."
+          } >> "${GITHUB_STEP_SUMMARY}"
