@@ -210,10 +210,38 @@ public:
     }
 
     /**
-     * @brief Update every registered domain's display name to match its account's `shortcutName()`.
+     * @brief The display name to register for an account's file provider domain.
+     *
+     * macOS builds the CloudStorage folder as `<app name>-<display name>`, so the DAV user id gives
+     * `XeniaFiles-<username>`. Falls back to `shortcutName()` when the user id is unusable
+     * (see `Account::fileProviderDomainDisplayName()`) or when another account with the same user id
+     * (on a different server) would end up with the same folder name.
+     */
+    static QString desiredDomainDisplayName(const Account *account)
+    {
+        const auto userName = account->fileProviderDomainDisplayName();
+        if (userName.isEmpty()) {
+            return account->shortcutName();
+        }
+
+        const auto accounts = AccountManager::instance()->accounts();
+        for (const auto &other : accounts) {
+            if (!other || !other->account() || other->account().data() == account) {
+                continue;
+            }
+            if (other->account()->fileProviderDomainDisplayName().compare(userName, Qt::CaseInsensitive) == 0) {
+                return account->shortcutName();
+            }
+        }
+
+        return userName;
+    }
+
+    /**
+     * @brief Update every registered domain's display name to match `desiredDomainDisplayName()`.
      *
      * Walks every registered `NSFileProviderDomain`, looks up its owning account, and if the
-     * domain's `displayName` differs from `account->shortcutName()` re-registers the domain
+     * domain's `displayName` differs from `desiredDomainDisplayName()` re-registers the domain
      * in place by calling `addDomain:` again with the same identifier. macOS replaces the
      * registration, keeping the on-disk data intact.
      */
@@ -235,7 +263,7 @@ public:
             }
 
             const auto currentDisplayName = QString::fromNSString(domain.displayName);
-            const auto desiredDisplayName = accountState->account()->shortcutName();
+            const auto desiredDisplayName = desiredDomainDisplayName(accountState->account().data());
 
             if (currentDisplayName == desiredDisplayName) {
                 continue;
@@ -283,13 +311,14 @@ public:
 
         const auto accountId = account->userIdAtHostWithPort();
         const auto existingDomainId = account->fileProviderDomainIdentifier();
-        // Use `<server>[:port] - <user>` ordering so the trailing token is the user. This avoids
+        // The display name becomes the CloudStorage folder (`XeniaFiles-<display name>`). Prefer the
+        // bare DAV user id (XEN-347); the fallback `<server>[:port] - <user>` ordering keeps the trailing token the user. This avoids
         // LaunchServices treating the file provider root folder as a bundle when the server's TLD
         // matches a recognised package extension like ".app" (see issues #7979 / #9684).
         // Domains registered with a stale display name (e.g. the legacy U+2024-escaped form, or
         // a name from before `prettyName()` was updated) are normalised on launch by
         // `reconcileDomainDisplayNames()`.
-        const auto domainDisplayName = account->shortcutName();
+        const auto domainDisplayName = desiredDomainDisplayName(account.data());
 
         const auto pendingDomainId = _pendingAddIdentifiers.value(accountId);
         auto discoverySucceeded = false;

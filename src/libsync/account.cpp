@@ -211,6 +211,33 @@ QString Account::shortcutName() const
     return shortcutName;
 }
 
+QString Account::fileProviderDomainDisplayName() const
+{
+    const auto user = davUser().trimmed();
+    if (user.isEmpty()) {
+        return {};
+    }
+
+    // LaunchServices treats a folder whose name ends in a known package extension as a bundle
+    // (upstream issues #7979 / #9684). DAV user ids can contain dots, so guard against it.
+    static const QStringList packageExtensions = {
+        QStringLiteral("app"), QStringLiteral("bundle"), QStringLiteral("framework"),
+        QStringLiteral("plugin"), QStringLiteral("kext"), QStringLiteral("pkg"),
+        QStringLiteral("xpc"), QStringLiteral("appex"), QStringLiteral("rtfd"),
+        QStringLiteral("key"), QStringLiteral("pages"), QStringLiteral("numbers"),
+        QStringLiteral("photoslibrary"), QStringLiteral("dSYM"), QStringLiteral("xcodeproj"),
+        QStringLiteral("playground"), QStringLiteral("prefpane"), QStringLiteral("saver"),
+        QStringLiteral("qlgenerator"), QStringLiteral("mdimporter"), QStringLiteral("action"),
+        QStringLiteral("workflow"), QStringLiteral("lproj"), QStringLiteral("download"),
+    };
+    const auto lastDot = user.lastIndexOf(QLatin1Char('.'));
+    if (lastDot >= 0 && packageExtensions.contains(user.mid(lastDot + 1), Qt::CaseInsensitive)) {
+        return {};
+    }
+
+    return user;
+}
+
 QString Account::userIdAtHostWithPort() const
 {
     auto host = QStringLiteral("%1@%2").arg(_davUser, _url.host());
