@@ -151,6 +151,12 @@ private Q_SLOTS:
         QTest::newRow("app extension") << "john.app" << "";
         QTest::newRow("app extension uppercase") << "john.APP" << "";
         QTest::newRow("bundle extension") << "x.bundle" << "";
+        QTest::newRow("slash") << "a/b" << "";
+        QTest::newRow("colon") << "a:b" << "";
+        QTest::newRow("leading dot") << ".alice" << "";
+        QTest::newRow("trailing dot") << "alice." << "";
+        QTest::newRow("trailing space") << "alice " << "";
+        QTest::newRow("too long") << QString(65, QLatin1Char('a')) << "";
     }
 
     void testAccount_fileProviderDomainDisplayName()

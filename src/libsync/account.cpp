@@ -230,6 +230,19 @@ QString Account::fileProviderDomainDisplayName() const
         QStringLiteral("qlgenerator"), QStringLiteral("mdimporter"), QStringLiteral("action"),
         QStringLiteral("workflow"), QStringLiteral("lproj"), QStringLiteral("download"),
     };
+    // Only allow a conservative character set; anything else (path separators, colon, control or
+    // format characters, ...) falls back to `shortcutName()`. Also refuse leading dots, trailing
+    // dots and overlong names.
+    static constexpr int maxLength = 64;
+    if (user != davUser() || user.size() > maxLength || user.startsWith(QLatin1Char('.')) || user.endsWith(QLatin1Char('.'))) {
+        return {};
+    }
+    for (const auto ch : user) {
+        if (!(ch.isLetterOrNumber() || ch == QLatin1Char('.') || ch == QLatin1Char('_') || ch == QLatin1Char('-') || ch == QLatin1Char('@') || ch == QLatin1Char('+'))) {
+            return {};
+        }
+    }
+
     const auto lastDot = user.lastIndexOf(QLatin1Char('.'));
     if (lastDot >= 0 && packageExtensions.contains(user.mid(lastDot + 1), Qt::CaseInsensitive)) {
         return {};
