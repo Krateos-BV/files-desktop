@@ -140,6 +140,35 @@ private Q_SLOTS:
         verifyLimitSettings(LimitSetting::NoLimit);
     }
 
+    void testAccount_fileProviderDomainDisplayName_data()
+    {
+        QTest::addColumn<QString>("davUser");
+        QTest::addColumn<QString>("expected");
+
+        QTest::newRow("plain") << "alice" << "alice";
+        QTest::newRow("dotted") << "v.giannakopoulos" << "v.giannakopoulos";
+        QTest::newRow("empty") << "" << "";
+        QTest::newRow("app extension") << "john.app" << "";
+        QTest::newRow("app extension uppercase") << "john.APP" << "";
+        QTest::newRow("bundle extension") << "x.bundle" << "";
+        QTest::newRow("slash") << "a/b" << "";
+        QTest::newRow("colon") << "a:b" << "";
+        QTest::newRow("leading dot") << ".alice" << "";
+        QTest::newRow("trailing dot") << "alice." << "";
+        QTest::newRow("trailing space") << "alice " << "";
+        QTest::newRow("too long") << QString(65, QLatin1Char('a')) << "";
+    }
+
+    void testAccount_fileProviderDomainDisplayName()
+    {
+        QFETCH(QString, davUser);
+        QFETCH(QString, expected);
+
+        AccountPtr account = Account::create();
+        account->setDavUser(davUser);
+        QCOMPARE(account->fileProviderDomainDisplayName(), expected);
+    }
+
     void testAccount_listRemoteFolder_data()
     {
         QTest::addColumn<QString>("remotePath");
