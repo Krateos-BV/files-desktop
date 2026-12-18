@@ -276,8 +276,9 @@ jobs:
             $p = Start-Process msiexec.exe -ArgumentList @('/x', "`"$in\candidate.msi`"", '/qn', '/norestart', '/l*v', "`"$out\uninstall-msi.log`"") -Wait -PassThru
             $rc = $p.ExitCode
             $exeGone = -not (Test-Path (Join-Path $root 'xenia-files.exe'))
-            $scFiles = @(Shortcuts)
-            $arpKeys = @(ArpEntries)
+            # Both helpers return ,@(...): wrapping the call in @() again made an empty result count as 1.
+            $scFiles = Shortcuts
+            $arpKeys = ArpEntries
             $scLeft = $scFiles.Count
             $arpLeft = $arpKeys.Count
             # Say WHAT is left (XEN-544): a shortcut the app made itself (autostart) or a registry
