@@ -25,6 +25,12 @@ int main(int argc, char *argv[])
     // Rendering to an image needs no display, and build machines often have none.
     qputenv("QT_QPA_PLATFORM", "offscreen");
 
+#ifdef Q_OS_MACOS
+    // With the Craft libglib of 15 December 2026, the offscreen platform segfaults in g_unix_open_pipe inside the
+    // QGuiApplication constructor. Qt's own dispatcher avoids it, as test/CMakeLists.txt does for the QML tests.
+    qputenv("QT_NO_GLIB", "1");
+#endif
+
     // Without a terminal, Qt may log to the system log or to the debugger only, where the build does not read the messages.
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
 
