@@ -286,6 +286,43 @@ private Q_SLOTS:
         QCOMPARE(account->fileProviderDomainDisplayName(), expected);
     }
 
+    void testAccount_uniqueFileProviderDomainDisplayName_data()
+    {
+        QTest::addColumn<QString>("davUser");
+        QTest::addColumn<QStringList>("otherDavUsers");
+        QTest::addColumn<bool>("fallsBack");
+
+        QTest::newRow("single account") << "alice" << QStringList{} << false;
+        QTest::newRow("other user") << "alice" << QStringList{"bob"} << false;
+        QTest::newRow("same user, other server") << "alice" << QStringList{"alice"} << true;
+        QTest::newRow("same user, other case") << "alice" << QStringList{"Alice"} << true;
+        QTest::newRow("same user as a later account") << "alice" << QStringList{"bob", "alice"} << true;
+        QTest::newRow("rejected user id") << "john.app" << QStringList{} << true;
+    }
+
+    void testAccount_uniqueFileProviderDomainDisplayName()
+    {
+        QFETCH(QString, davUser);
+        QFETCH(QStringList, otherDavUsers);
+        QFETCH(bool, fallsBack);
+
+        const auto createAccount = [](const QString &user, const QString &server) {
+            auto account = Account::create();
+            account->setUrl(QUrl(server));
+            account->setDavUser(user);
+            return account;
+        };
+
+        const auto account = createAccount(davUser, u"https://one.example.com"_s);
+        QList<AccountPtr> allAccounts{account, AccountPtr{}};
+        for (const auto &otherUser : std::as_const(otherDavUsers)) {
+            allAccounts.append(createAccount(otherUser, u"https://two.example.com"_s));
+        }
+
+        const auto expected = fallsBack ? account->shortcutName() : davUser;
+        QCOMPARE(account->uniqueFileProviderDomainDisplayName(allAccounts), expected);
+    }
+
     void testAccount_listRemoteFolder_data()
     {
         QTest::addColumn<QString>("remotePath");

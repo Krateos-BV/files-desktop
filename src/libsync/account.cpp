@@ -274,6 +274,25 @@ QString Account::fileProviderDomainDisplayName() const
     return user;
 }
 
+QString Account::uniqueFileProviderDomainDisplayName(const QList<AccountPtr> &allAccounts) const
+{
+    const auto userName = fileProviderDomainDisplayName();
+    if (userName.isEmpty()) {
+        return shortcutName();
+    }
+
+    for (const auto &other : allAccounts) {
+        if (!other || other.data() == this) {
+            continue;
+        }
+        if (other->fileProviderDomainDisplayName().compare(userName, Qt::CaseInsensitive) == 0) {
+            return shortcutName();
+        }
+    }
+
+    return userName;
+}
+
 QString Account::userIdAtHostWithPort() const
 {
     auto host = QStringLiteral("%1@%2").arg(_davUser, _url.host());

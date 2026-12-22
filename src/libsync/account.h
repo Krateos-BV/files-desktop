@@ -154,6 +154,12 @@ public:
     /// `shortcutName()` on an empty result.
     [[nodiscard]] QString fileProviderDomainDisplayName() const;
 
+    /// The name to register for this account's file provider domain, given all configured
+    /// accounts (this one may be among them). `fileProviderDomainDisplayName()`, or
+    /// `shortcutName()` when that is unusable or another account has the same one
+    /// (ignoring case), so that two accounts never share a CloudStorage folder name.
+    [[nodiscard]] QString uniqueFileProviderDomainDisplayName(const QList<AccountPtr> &allAccounts) const;
+
     /// User id in a form 'user@example.de, optionally port is added (if it is not 80 or 443)
     [[nodiscard]] QString userIdAtHostWithPort() const;
 
