@@ -700,6 +700,12 @@ set_property(SOURCE
     ${CMAKE_CURRENT_SOURCE_DIR}/socketapi/socketapi.cpp
     PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 
+# usermodel.cpp and activity/syncstatussummary.cpp both define determineSyncStatus() in an
+# anonymous namespace, which collides when a unity batch holds both.
+set_property(SOURCE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tray/usermodel.cpp
+    PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+
 foreach(FILE IN LISTS client_UI_SRCS)
 	set_property(SOURCE ${FILE} PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
 endforeach()
