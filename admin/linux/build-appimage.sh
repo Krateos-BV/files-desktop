@@ -95,12 +95,21 @@ LINUXDEPLOY_PLUGIN_QT_TAG=1-alpha-20250213-1
 LINUXDEPLOY_PLUGIN_QT_SHA256=15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724
 APPIMAGETOOL_TAG=1.9.1
 APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+# The AppImage runtime is embedded in the shipped AppImage. Both the linuxdeploy
+# appimage output plugin (LDAI_RUNTIME_FILE) and appimagetool (--runtime-file)
+# would otherwise download the rolling "continuous" runtime at build time (XEN-488).
+TYPE2_RUNTIME_TAG=20251108
+TYPE2_RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 # fetch_pinned <output file> <url> <sha256>
 fetch_pinned() {
     wget -O "$1" --ca-directory=/etc/ssl/certs "$2"
     echo "$3  $1" | sha256sum -c -
 }
+
+export APPIMAGE_RUNTIME_FILE="$PWD/runtime-x86_64"
+fetch_pinned "${APPIMAGE_RUNTIME_FILE}" "https://github.com/AppImage/type2-runtime/releases/download/${TYPE2_RUNTIME_TAG}/runtime-x86_64" ${TYPE2_RUNTIME_SHA256}
+export LDAI_RUNTIME_FILE="${APPIMAGE_RUNTIME_FILE}"
 
 # Use linuxdeploy to deploy
 export APPIMAGE_NAME=linuxdeploy-x86_64.AppImage
@@ -151,7 +160,7 @@ APPIMAGE=$(ls *.AppImage)
 rm ./"${APPIMAGE}"
 chmod -R a+rX '/app/squashfs-root'
 chmod a+rx '/app/squashfs-root/AppRun'
-LD_LIBRARY_PATH="$PWD/appimagetool-squashfs-root/usr/lib":$LD_LIBRARY_PATH PATH="$PWD/appimagetool-squashfs-root/usr/bin":$PATH appimagetool -n ./squashfs-root "${APPIMAGE}"
+LD_LIBRARY_PATH="$PWD/appimagetool-squashfs-root/usr/lib":$LD_LIBRARY_PATH PATH="$PWD/appimagetool-squashfs-root/usr/bin":$PATH appimagetool -n --runtime-file "${APPIMAGE_RUNTIME_FILE}" ./squashfs-root "${APPIMAGE}"
 
 #move AppImage
 export COMMIT=${GITHUB_SHA:=${DRONE_COMMIT}}

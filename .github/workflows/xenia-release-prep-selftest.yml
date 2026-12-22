@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 XeniaCloud
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# XEN-479: proves the CalVer arithmetic used by xenia-release-prep.yml.
+name: Xenia Files Release Prep self-test
+
+on:
+  pull_request:
+    paths:
+      - '.github/scripts/next-calver.sh'
+      - '.github/scripts/test-next-calver.sh'
+      - '.github/workflows/xenia-release-prep-selftest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/test-next-calver.sh

@@ -20,13 +20,9 @@
 #include "tray/svgimageprovider.h"
 #include "tray/trayimageprovider.h"
 #include "tray/usermodel.h"
-<<<<<<< HEAD
-#include "wheelhandler.h"
 #if defined(XENIA_UPDATE_CHECK)
 #include "xenia/xeniaupdatecheck.h" // XEN-341
 #endif
-=======
->>>>>>> cb77c63ff8fe9a895b7cd926a2947bd3e4ee64c4
 
 #ifdef Q_OS_MACOS
 #include "foregroundbackground_interface.h"

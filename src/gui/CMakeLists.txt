@@ -507,7 +507,6 @@ if(Qt${QT_MAJOR_VERSION}LinguistTools_FOUND)
 endif()
 
 IF( WIN32 )
-<<<<<<< HEAD
     # XEN-373: the numeric FILEVERSION/PRODUCTVERSION stay on the client version
     # (35.x), but the ProductVersion string, which Explorer shows as "Product
     # version", carries the Xenia release (CalVer) when the build knows it.
@@ -516,9 +515,7 @@ IF( WIN32 )
     else()
         set( XENIA_RC_PRODUCT_VERSION_STR "${MIRALL_VERSION_MAJOR}.${MIRALL_VERSION_MINOR}.${MIRALL_VERSION_PATCH}.${MIRALL_VERSION_BUILD}" )
     endif()
-=======
     set(NC_VERSION_FILETYPE VFT_APP)
->>>>>>> cb77c63ff8fe9a895b7cd926a2947bd3e4ee64c4
     configure_file(
       ${CMAKE_CURRENT_SOURCE_DIR}/version.rc.in
       ${CMAKE_CURRENT_BINARY_DIR}/version.rc
@@ -953,7 +950,6 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         "$<TARGET_FILE_DIR:nextcloud>/../.."
         "-qmldir=${CMAKE_SOURCE_DIR}/src/gui"
         -always-overwrite
-<<<<<<< HEAD
         # Quote each whole option=value argument. With quotes only around the value,
         # CMake keeps them as literal characters and escapes the space in a bundle
         # name such as "Xenia Files.app" as "Xenia\ Files.app", so macdeployqt
@@ -963,9 +959,6 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         # @rpath/lib<executable>sync.0.dylib and copy the sync libraries into
         # Contents/Frameworks. Without it the app fails to launch (XEN-343).
         "-executable=$<TARGET_FILE_DIR:nextcloud>/${cmd_NAME}"
-=======
-        ${DEPLOY_CMD_EXECUTABLE}
->>>>>>> cb77c63ff8fe9a895b7cd926a2947bd3e4ee64c4
         "-libpath=${MACDEPLOYQT_LIB_DIR}"
         "-libpath=${BIN_OUTPUT_DIRECTORY}"
         ${NO_STRIP}

@@ -234,6 +234,46 @@ QString Account::shortcutName() const
     return shortcutName;
 }
 
+QString Account::fileProviderDomainDisplayName() const
+{
+    const auto user = davUser().trimmed();
+    if (user.isEmpty()) {
+        return {};
+    }
+
+    // LaunchServices treats a folder whose name ends in a known package extension as a bundle
+    // (upstream issues #7979 / #9684). DAV user ids can contain dots, so guard against it.
+    static const QStringList packageExtensions = {
+        QStringLiteral("app"), QStringLiteral("bundle"), QStringLiteral("framework"),
+        QStringLiteral("plugin"), QStringLiteral("kext"), QStringLiteral("pkg"),
+        QStringLiteral("xpc"), QStringLiteral("appex"), QStringLiteral("rtfd"),
+        QStringLiteral("key"), QStringLiteral("pages"), QStringLiteral("numbers"),
+        QStringLiteral("photoslibrary"), QStringLiteral("dSYM"), QStringLiteral("xcodeproj"),
+        QStringLiteral("playground"), QStringLiteral("prefpane"), QStringLiteral("saver"),
+        QStringLiteral("qlgenerator"), QStringLiteral("mdimporter"), QStringLiteral("action"),
+        QStringLiteral("workflow"), QStringLiteral("lproj"), QStringLiteral("download"),
+    };
+    // Only allow a conservative character set; anything else (path separators, colon, control or
+    // format characters, ...) falls back to `shortcutName()`. Also refuse leading dots, trailing
+    // dots and overlong names.
+    static constexpr int maxLength = 64;
+    if (user != davUser() || user.size() > maxLength || user.startsWith(QLatin1Char('.')) || user.endsWith(QLatin1Char('.'))) {
+        return {};
+    }
+    for (const auto ch : user) {
+        if (!(ch.isLetterOrNumber() || ch == QLatin1Char('.') || ch == QLatin1Char('_') || ch == QLatin1Char('-') || ch == QLatin1Char('@') || ch == QLatin1Char('+'))) {
+            return {};
+        }
+    }
+
+    const auto lastDot = user.lastIndexOf(QLatin1Char('.'));
+    if (lastDot >= 0 && packageExtensions.contains(user.mid(lastDot + 1), Qt::CaseInsensitive)) {
+        return {};
+    }
+
+    return user;
+}
+
 QString Account::userIdAtHostWithPort() const
 {
     auto host = QStringLiteral("%1@%2").arg(_davUser, _url.host());

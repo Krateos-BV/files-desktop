@@ -280,12 +280,8 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-<<<<<<< HEAD
-    func testCancelledUploadRemainsUnuploadedAfterPaginatedListing() async throws {
-        expectLoggedErrors()
-=======
     func testCancelledUploadRemainsUnuploadedAfterCompleteListing() async throws {
->>>>>>> cb77c63ff8fe9a895b7cd926a2947bd3e4ee64c4
+        expectLoggedErrors()
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let listingInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let progress = Progress()
@@ -1148,16 +1144,8 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNotEqual(modifiedItem?.itemVersion.contentVersion, Data("etag-before-lock".utf8))
     }
 
-<<<<<<< HEAD
-    /// macOS 26+: a 412 from the server while `If-Match` was sent means the
-    /// server copy changed under us. With `.failOnConflict` the extension must
-    /// return `.localVersionConflictingWithServer` so the system creates a conflict
-    /// copy — and must not commit the rejected upload.
-    func testModifyNativeConflictReturnsLocalVersionConflict() async throws {
-        expectLoggedErrors()
-=======
     func testModifyReportsNativeConflictAfterFolderListing() async throws {
->>>>>>> cb77c63ff8fe9a895b7cd926a2947bd3e4ee64c4
+        expectLoggedErrors()
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("Native fail-on-conflict requires macOS 26+")
         }

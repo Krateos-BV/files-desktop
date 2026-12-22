@@ -147,6 +147,13 @@ public:
     /// The name of the account as shown in the windows shortcut explorer
     [[nodiscard]] QString shortcutName() const;
 
+    /// The display name of the macOS file provider domain, which macOS turns into the
+    /// `~/Library/CloudStorage/<app>-<display name>` folder. Returns the DAV user id, or an empty
+    /// string when the user id cannot safely be used (empty, or ending in a package extension such
+    /// as ".app", which makes LaunchServices treat the folder as a bundle). Callers fall back to
+    /// `shortcutName()` on an empty result.
+    [[nodiscard]] QString fileProviderDomainDisplayName() const;
+
     /// User id in a form 'user@example.de, optionally port is added (if it is not 80 or 443)
     [[nodiscard]] QString userIdAtHostWithPort() const;
 
