@@ -213,28 +213,20 @@ public:
      * @brief The display name to register for an account's file provider domain.
      *
      * macOS builds the CloudStorage folder as `<app name>-<display name>`, so the DAV user id gives
-     * `XeniaFiles-<username>`. Falls back to `shortcutName()` when the user id is unusable
-     * (see `Account::fileProviderDomainDisplayName()`) or when another account with the same user id
-     * (on a different server) would end up with the same folder name.
+     * `XeniaFiles-<username>`. See `Account::uniqueFileProviderDomainDisplayName()` for when
+     * it falls back to `shortcutName()`.
      */
     static QString desiredDomainDisplayName(const Account *account)
     {
-        const auto userName = account->fileProviderDomainDisplayName();
-        if (userName.isEmpty()) {
-            return account->shortcutName();
-        }
-
-        const auto accounts = AccountManager::instance()->accounts();
-        for (const auto &other : accounts) {
-            if (!other || !other->account() || other->account().data() == account) {
-                continue;
-            }
-            if (other->account()->fileProviderDomainDisplayName().compare(userName, Qt::CaseInsensitive) == 0) {
-                return account->shortcutName();
+        QList<AccountPtr> allAccounts;
+        const auto accountStates = AccountManager::instance()->accounts();
+        for (const auto &state : accountStates) {
+            if (state) {
+                allAccounts.append(state->account());
             }
         }
 
-        return userName;
+        return account->uniqueFileProviderDomainDisplayName(allAccounts);
     }
 
     /**
