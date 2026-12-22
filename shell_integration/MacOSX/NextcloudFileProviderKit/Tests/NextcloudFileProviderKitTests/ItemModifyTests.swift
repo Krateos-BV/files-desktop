@@ -360,10 +360,12 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testOlderUploadCannotCompleteNewerEdit() async throws {
+        expectLoggedErrors()
         try await assertOlderUploadLeavesNewerEditPending(uploadError: nil)
     }
 
     func testOlderUploadFailureCannotResetNewerEdit() async throws {
+        expectLoggedErrors()
         try await assertOlderUploadLeavesNewerEditPending(
             uploadError: NKError(statusCode: 500, fallbackDescription: "Upload failed")
         )
@@ -1226,10 +1228,12 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedModifyWithoutConflictOptionLeavesRejectionPending() async throws {
+        expectLoggedErrors()
         try await assertChunkedModifyLeavesRejectionPending(preparationError: nil)
     }
 
     func testChunkFolderFailureLeavesTheEditAwaitingAListing() async throws {
+        expectLoggedErrors()
         try await assertChunkedModifyLeavesRejectionPending(preparationError: .errorChunkCreateFolder)
     }
 
@@ -1440,6 +1444,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testMovePreservesNewerCachedPathDuringRecovery() async throws {
+        expectLoggedErrors()
         try await assertMove(
             destinationLookup: .listing("source-id"),
             sourceLookup: .status(404),
@@ -1458,6 +1463,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testMovePreservesStateWhenBothPathsHaveTheSameIdentifier() async throws {
+        expectLoggedErrors()
         try await assertMove(
             sourceIsDirectory: true,
             hasCachedDestination: true,
@@ -1468,6 +1474,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testMovePreservesStateWhenSourceDisappearsAndDestinationHasAnotherItem() async throws {
+        expectLoggedErrors()
         try await assertMove(
             destinationLookup: .listing("other-id"),
             sourceLookup: .status(404),
@@ -1476,6 +1483,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testMovePreservesStateWhenSourceLookupFails() async throws {
+        expectLoggedErrors()
         try await assertMove(
             destinationLookup: .listing("source-id"),
             sourceLookup: .status(403),
@@ -1501,10 +1509,12 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testMoveReportsServerUnreachableWhenDestinationLookupIsUnavailable() async throws {
+        expectLoggedErrors()
         try await assertMove(destinationLookup: .status(503), expected: .failure(.serverUnreachable))
     }
 
     func testMoveReportsNotAuthenticatedWhenSourceLookupRequiresLogin() async throws {
+        expectLoggedErrors()
         try await assertMove(
             destinationLookup: .listing("source-id"),
             sourceLookup: .status(401),
@@ -1513,14 +1523,17 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testMoveDoesNotTreatUnsupportedLookupAsCollision() async throws {
+        expectLoggedErrors()
         try await assertMove(destinationLookup: .status(405), expected: .failure(.cannotSynchronize))
     }
 
     func testMovePreservesStateWhenDestinationLookupFails() async throws {
+        expectLoggedErrors()
         try await assertMove(destinationLookup: .status(404), expected: .failure(.cannotSynchronize))
     }
 
     func testMovePreservesStateWhenDestinationIdentityIsUnusable() async throws {
+        expectLoggedErrors()
         for response in [
             MoveLookupResponse.listing(""),
             .listing("source-id", pathSuffixes: ["-other"]),
@@ -1531,6 +1544,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testMoveReportsCannotSynchronizeWhenLocked() async throws {
+        expectLoggedErrors()
         try await assertMove(statusCode: 423, expected: .failure(.cannotSynchronize))
     }
 
@@ -2681,6 +2695,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testMoveFolderToTrashReportsFailedChildListing() async {
+        expectLoggedErrors()
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let remoteFolder = MockRemoteItem(
             identifier: "folder",

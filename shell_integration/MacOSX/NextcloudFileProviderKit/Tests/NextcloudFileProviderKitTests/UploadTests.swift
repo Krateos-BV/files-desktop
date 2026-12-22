@@ -942,6 +942,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
     }
 
     func testRejectedPendingEditVerifiesItsSourceAndWaitsForACompleteListing() async throws {
+        expectLoggedErrors()
         let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP(webroot: "/instance//nextcloud")
         defer { cleanup() }
         let manager = DatabaseTestSuites.makeManager(account: account)
@@ -1218,6 +1219,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
     }
 
     func testDirectCreateDoesNotSendPutWhenPendingUploadCannotBeRecorded() async throws {
+        expectLoggedErrors()
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data([1, 2, 3]).write(to: fileURL)
         defer { try? FileManager.default.removeItem(at: fileURL) }
@@ -1245,6 +1247,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateDoesNotSendFinalMoveWhenPendingUploadCannotBeRecorded() async throws {
+        expectLoggedErrors()
         let (account, kit, requests, _, cleanup) = try makeChunkUploadHTTP(destinationLookupStatus: 404)
         defer { cleanup() }
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

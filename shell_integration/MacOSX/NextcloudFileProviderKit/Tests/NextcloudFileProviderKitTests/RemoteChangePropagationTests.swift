@@ -809,6 +809,7 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
     /// what was created inside it surfaces then. Before, the next pass started from the old anchor and
     /// re-derived and re-delivered everything since it, on every pass for as long as any folder kept failing.
     func testAFailedFolderReadIsRetriedOnTheNextPassFromTheAdvancedAnchor() async throws {
+        expectLoggedErrors()
         let failingFolder = makeFolder(name: "a", parent: rootItem, etag: "a-v1")
         let healthyFolder = makeFolder(name: "zzzzzzzzzz", parent: rootItem, etag: "z-v1")
         let fileInHealthy = makeFile(name: "itemZ", parent: healthyFolder, etag: "itemZ-v1")

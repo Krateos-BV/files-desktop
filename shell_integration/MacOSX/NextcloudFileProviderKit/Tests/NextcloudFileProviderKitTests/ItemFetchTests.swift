@@ -89,10 +89,12 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     }
 
     func testDirectFetchCanRetryBeforeMaterializationAfterAnAbandonedUpload() async throws {
+        expectLoggedErrors()
         try await assertFetchCanRetryBeforeMaterializationAfterAnAbandonedUpload(directory: false)
     }
 
     func testRecursiveFetchCanRetryBeforeMaterializationAfterAnAbandonedUpload() async throws {
+        expectLoggedErrors()
         try await assertFetchCanRetryBeforeMaterializationAfterAnAbandonedUpload(directory: true)
     }
 
@@ -175,6 +177,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     }
 
     func testAbandonedUploadRejectsMissingOrChangedServerBytesWithoutChangingRecovery() async {
+        expectLoggedErrors()
         for missing in [false, true] {
             let (item, remote, file) = makeFetchItem()
             defer { removeDownloadedContents(remoteInterface: remote) }
@@ -205,6 +208,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     }
 
     func testAbandonedUploadFetchRejectsADifferentItemWithTheSameETag() async throws {
+        expectLoggedErrors()
         let (item, remote, file) = makeFetchItem()
         defer { removeDownloadedContents(remoteInterface: remote) }
         let uploading = try XCTUnwrap(Self.dbManager.setStatusForItemMetadata(item.metadata, status: .uploading))
@@ -1660,6 +1664,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     }
 
     func testFileAndDirectoryFetchWaitForActiveChildModification() async throws {
+        expectLoggedErrors()
         for isDirectory in [false, true] {
             let (item, remoteInterface, remoteItem) = makeFetchItem(directory: isDirectory)
             let child = try XCTUnwrap(isDirectory ? remoteItem.children.first : remoteItem)
@@ -1771,6 +1776,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     }
 
     func testDirectoryFetchDoesNotReportDeletionIfFolderMovesBeforeListingRetry() async throws {
+        expectLoggedErrors()
         try await assertDirectoryFetchRetriesListingAfterUpload(directoryMoves: true)
     }
 
@@ -2608,6 +2614,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCancelledDirectoryListingDoesNotPersistBeforeTaskCancellation() async {
+        expectLoggedErrors()
         let (item, remoteInterface, directory) = makeFetchItem(directory: true)
         let progress = Progress()
         remoteInterface.enumerateCallHandler = { _, _, _, _, _, _, _, _ in
@@ -3021,6 +3028,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     }
 
     func testDownloadedFileWithAnUnresolvedParentCanBeRetried() async {
+        expectLoggedErrors()
         let (item, remoteInterface, directory) = makeNestedFetchItem()
         defer { removeDownloadedContents(remoteInterface: remoteInterface) }
         remoteInterface.enumerateErrorBySuffix[directory.remotePath] = NKError(errorCode: 503, errorDescription: "Parent lookup unavailable")

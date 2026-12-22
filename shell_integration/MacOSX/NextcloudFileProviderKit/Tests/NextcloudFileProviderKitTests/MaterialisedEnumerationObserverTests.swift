@@ -156,6 +156,7 @@ final class MaterialisedEnumerationObserverTests: NextcloudFileProviderKitTestCa
 
     /// A failed continuation page preserves download flags and completes materialized-item enumeration without reporting changes.
     func testMaterialisedObserverPreservesStateWhenContinuationPageFails() throws {
+        expectLoggedErrors()
         let dbManager = try makeDatabaseManager()
         let downloaded = downloadedFile(ocId: "downloaded")
         var dataless = downloadedFile(ocId: "dataless")
@@ -192,6 +193,7 @@ final class MaterialisedEnumerationObserverTests: NextcloudFileProviderKitTestCa
 
     /// Late callbacks must not request another page, change download flags or complete enumeration a second time.
     func testMaterialisedObserverIgnoresCallbacksAfterCompletion() throws {
+        expectLoggedErrors()
         for fails in [false, true] {
             let dbManager = try makeDatabaseManager()
             let downloaded = downloadedFile(ocId: "downloaded")

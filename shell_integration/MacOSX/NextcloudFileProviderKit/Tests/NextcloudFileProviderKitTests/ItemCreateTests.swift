@@ -455,14 +455,17 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateFileDoesNotOverwriteExistingRemoteFile() async throws {
+        expectLoggedErrors()
         try await assertCreatingFilePreservesRemoteCollision(chunkSize: nil)
     }
 
     func testCreateChunkedFileDoesNotOverwriteExistingRemoteFile() async throws {
+        expectLoggedErrors()
         try await assertCreatingFilePreservesRemoteCollision(chunkSize: 2)
     }
 
     func testCreateReportsRemoteOnlyCollisionAndLeavesDiscoveryToEnumeration() async throws {
+        expectLoggedErrors()
         try await assertCreatingFilePreservesRemoteCollision(
             chunkSize: nil,
             cachedItemIdentifier: nil
@@ -470,6 +473,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateReportsCurrentRemoteItemWhenCachedItemHasSameName() async throws {
+        expectLoggedErrors()
         try await assertCreatingFilePreservesRemoteCollision(
             chunkSize: nil,
             cachedItemIdentifier: "old-id"
@@ -477,6 +481,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateKeepsFilenameCollisionWhenRemoteLookupFails() async throws {
+        expectLoggedErrors()
         try await assertCreatingFilePreservesRemoteCollision(
             chunkSize: nil,
             cachedItemIdentifier: "old-id",
@@ -710,6 +715,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateRecoversMatchingChecksumAfterLostResponse() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             shouldRecover: true
@@ -717,6 +723,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateRecoversMatchingChecksumAfterAnOfflineRetryPastTheOldCutoff() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             retryOnceWhileOffline: true,
@@ -725,6 +732,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateRecoversMatchingChecksumAfterProxyErrors() async throws {
+        expectLoggedErrors()
         for status in [520, 524] {
             rootItem.children = []
             rootItem.quotaAvailableBytes = -1
@@ -740,6 +748,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateRecoversMatchingChecksumWhenDestinationAppearsDuringRetry() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             destinationInitiallyAbsent: true,
@@ -748,6 +757,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateRetriesWhenRecoveryLookupFails() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             retryOnceWhileDestinationIsUnavailable: true,
@@ -756,6 +766,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateRetriesWhenRecoveryLookupFails() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             forcedChunkSize: 4,
@@ -765,6 +776,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateKeepsCollisionWhenPostPreconditionLookupHasDifferentChecksum() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.differentChecksum,
             remoteContents: Self.differentContents,
@@ -773,6 +785,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateKeepsCollisionAfterLostResponseWhenRemoteChecksumDiffers() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.differentChecksum,
             remoteContents: Self.differentContents
@@ -780,6 +793,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateRecoversMatchingSizeAndMtimeWhenRemoteChecksumIsMissing() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
             shouldRecover: true
@@ -787,6 +801,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateKeepsCollisionForMatchingSizeAndMtimeWithNoPriorAttempt() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
             firstFailure: nil
@@ -947,6 +962,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateDoesNotUpdateEarlierUploadWithoutMatchingRemoteChecksum() async throws {
+        expectLoggedErrors()
         for chunkSize in Self.editedRetryChunkSizes {
             try await assertEditedCreateRetry(chunkSize: chunkSize, result: .missingChecksum)
             try await assertEditedCreateRetry(chunkSize: chunkSize, result: .differentChecksum)
@@ -954,18 +970,21 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateKeepsNewerDestinationAfterEarlierUploadIsRecognized() async throws {
+        expectLoggedErrors()
         for chunkSize in Self.editedRetryChunkSizes {
             try await assertEditedCreateRetry(chunkSize: chunkSize, result: .destinationChanged)
         }
     }
 
     func testCreateRecoversUpdatedContentsAfterReplacementReplyIsLost() async throws {
+        expectLoggedErrors()
         for chunkSize in Self.editedRetryChunkSizes {
             try await assertEditedCreateRetry(chunkSize: chunkSize, result: .replyLost)
         }
     }
 
     func testCreateRetriesReplacementWhenTheOriginalServerVersionRemains() async throws {
+        expectLoggedErrors()
         for chunkSize in Self.editedRetryChunkSizes {
             try await assertEditedCreateRetry(chunkSize: chunkSize, result: .writeNotApplied)
         }
@@ -1035,6 +1054,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateKeepsCollisionForMatchingChecksumWithNoPriorAttempt() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             firstFailure: nil
@@ -1042,6 +1062,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateKeepsCollisionForMatchingChecksumAfterDefiniteRejection() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             firstFailure: (
@@ -1052,6 +1073,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateRecoversMatchingChecksumAfterLostMoveResponse() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             firstFailure: (
@@ -1064,6 +1086,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateRecoversMatchingSizeAndMtimeWhenRemoteChecksumIsMissing() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
             remoteContents: Self.differentContents,
@@ -1073,6 +1096,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateKeepsCollisionForDifferentSizeWhenRemoteChecksumIsMissing() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
             remoteContents: Self.attemptedContents + Data([0]),
@@ -1081,6 +1105,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateKeepsCollisionForDifferentMtimeWhenRemoteChecksumIsMissing() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
             remoteModificationDate: Self.uploadedModificationDate.addingTimeInterval(1),
@@ -1089,6 +1114,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateKeepsCollisionWhenMtimeWasNotSentAndRemoteChecksumIsMissing() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
             modificationDate: nil,
@@ -1097,6 +1123,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateKeepsCollisionWhenRemoteMtimeAndChecksumAreMissing() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: nil,
             remoteListsModificationDate: false,
@@ -1105,6 +1132,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateRecoversMatchingChecksumWhenDestinationAppearsDuringRetry() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             forcedChunkSize: 4,
@@ -1114,6 +1142,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateKeepsCollisionAfterChunkTransferFails() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             forcedChunkSize: 4,
@@ -1122,6 +1151,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateKeepsCollisionAfterMovePreconditionFails() async throws {
+        expectLoggedErrors()
         try await assertCreateChecksumRecovery(
             remoteChecksum: Self.attemptedChecksum,
             firstFailure: (
@@ -1133,6 +1163,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testChunkedCreateDoesNotReportMissingUploadSessionAsFilenameCollision() async throws {
+        expectLoggedErrors()
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         remoteInterface.uploadError = NKError(statusCode: 412, fallbackDescription: "Missing metadata for chunked upload.")
 
@@ -1889,6 +1920,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
     }
 
     func testCreateUsesParentFromNormalizedDAVRoot() async throws {
+        expectLoggedErrors()
         let account = Account(user: "user", id: "userId", serverUrl: "https://bücher.de/instance/", password: "password")
         let root = MockRemoteItem.rootItem(account: account)
         root.remotePath = "https://xn--bcher-kva.de/instance" + Account.webDavFilesUrlSuffix + account.id

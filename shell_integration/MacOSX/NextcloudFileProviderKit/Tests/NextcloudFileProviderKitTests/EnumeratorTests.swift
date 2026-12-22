@@ -1220,6 +1220,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
     /// instead of holding state the database does not know it has.
     ///
     func testAPageWhoseMarkCannotBeWrittenIsNotHandedOver() async throws {
+        expectLoggedErrors()
         let dbManager = try FilesDatabaseManager(account: Self.account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: NSFileProviderDomainIdentifier("unmarkable"), log: FileProviderLogMock())
         dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: Self.account))
         try dbManager.refuseReportedStateWritesForTesting()
