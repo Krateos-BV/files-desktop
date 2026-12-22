@@ -368,3 +368,12 @@ if (CMOCKA_FOUND)
     include(AddCMockaTest)
     add_subdirectory(csync)
 endif ()
+
+# XEN-529, continued: upstream sets QT_QPA_PLATFORM=offscreen on single tests without QT_NO_GLIB=1,
+# and those segfault on macOS. Add it to every test of this directory, so a later sync cannot miss one.
+if(APPLE)
+    get_property(all_tests DIRECTORY PROPERTY TESTS)
+    foreach(test_name IN LISTS all_tests)
+        set_property(TEST ${test_name} APPEND PROPERTY ENVIRONMENT "QT_NO_GLIB=1")
+    endforeach()
+endif()
