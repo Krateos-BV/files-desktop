@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<!-- Texts of the installation scope wizard page (InstallScopeDlg.wxs) -->
+<WixLocalization Culture="nl-nl" Codepage="1252" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+    <String Id="NcInstallScopeDlgPerMachine">Installeren voor alle gebruikers van deze &amp;computer</String>
+    <String Id="NcInstallScopeDlgPerUser">Alleen voor &amp;mij installeren ([LogonUser])</String>
+    <String Id="NcInstallScopeDlgPerUserWarning">Met deze optie kan Verkenner geen synchronisatiestatuspictogrammen van bestanden en mappen tonen wanneer selectieve synchronisatie wordt gebruikt. Virtuele bestanden hebben hier geen last van.</String>
+</WixLocalization>

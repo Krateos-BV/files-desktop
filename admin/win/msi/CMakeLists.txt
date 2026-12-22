@@ -66,6 +66,8 @@ install(FILES
         InstallScopeDlg_fr-fr.wxl
         InstallScopeDlg_it-it.wxl
         InstallScopeDlg_es-es.wxl
+        InstallScopeDlg_nl-nl.wxl
+        InstallScopeDlg_el-gr.wxl
         gui/banner.bmp
         gui/dialog.bmp
     DESTINATION msi/)
