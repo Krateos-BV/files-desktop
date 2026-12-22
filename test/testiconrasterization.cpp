@@ -198,19 +198,20 @@ private Q_SLOTS:
     {
         // The image is as large as the viewBox of the icon, so a position here is a position in the SVG file.
         constexpr auto viewBoxSize = 1024;
-        const auto middleRing = QPoint(512, 390);
-        const auto leftRing = QPoint(292, 442);
-        const auto rightRing = QPoint(732, 442);
-        const auto middleRingHole = QPoint(512, 512);
+        // Xenia Files draws a white cloud on the blue squircle, not the Nextcloud rings.
+        const auto cloudTop = QPoint(512, 400);
+        const auto cloudLeft = QPoint(360, 565);
+        const auto cloudRight = QPoint(665, 565);
+        const auto belowCloud = QPoint(512, 760);
         const auto outsideOfIcon = QPoint(16, 16);
 
         const auto image = render(themePath(u"colored/Nextcloud-macOS-icon.svg"_s), viewBoxSize);
         QVERIFY(!image.isNull());
 
-        QVERIFY2(isWhite(image.pixelColor(middleRing)), "the middle ring of the logo must be white");
-        QVERIFY2(isWhite(image.pixelColor(leftRing)), "the left ring of the logo must be white");
-        QVERIFY2(isWhite(image.pixelColor(rightRing)), "the right ring of the logo must be white");
-        QVERIFY2(isBlue(image.pixelColor(middleRingHole)), "the background must show through the middle ring");
+        QVERIFY2(isWhite(image.pixelColor(cloudTop)), "the top of the cloud must be white");
+        QVERIFY2(isWhite(image.pixelColor(cloudLeft)), "the left side of the cloud must be white");
+        QVERIFY2(isWhite(image.pixelColor(cloudRight)), "the right side of the cloud must be white");
+        QVERIFY2(isBlue(image.pixelColor(belowCloud)), "the background must show below the cloud");
         QCOMPARE(image.pixelColor(outsideOfIcon).alpha(), 0);
     }
 
