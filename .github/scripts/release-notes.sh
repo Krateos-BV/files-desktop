@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 XeniaCloud
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Upstream section of the Xenia Files release notes (XEN-478).
+# Generated sections of the Xenia Files release notes (XEN-478, XEN-550).
 #
 #   release-notes.sh upstream <prev-tag> <tag> [<git-dir>]
 #
@@ -15,6 +15,14 @@
 # have, minus anything already in M^1. Capped at 150 lines. Prints nothing when
 # there are none or when <prev-tag> is empty (the PR list from GitHub's generated
 # notes covers that case).
+#
+#   release-notes.sh notices <prev-tag> <tag> [<git-dir>]
+#
+# Prints the hand-written warnings for users: every .github/release-notes/*.md file
+# added between <prev-tag> and <tag>, as committed at <tag>. A notice therefore
+# appears in one published release only. To warn about a change, add a new file
+# there in the pull request that makes it; editing an old file has no effect.
+# Prints nothing when <prev-tag> is empty.
 
 upstream() {
 	local prev="$1" tag="$2" dir="${3:-.}" m x all total cap=150
@@ -37,13 +45,27 @@ upstream() {
 	fi
 }
 
+notices() {
+	local prev="$1" tag="$2" dir="${3:-.}" files f
+	[ -n "$prev" ] || return 0
+	files=$(git -C "$dir" diff --no-renames --diff-filter=A --name-only "$prev" "$tag" -- '.github/release-notes/*.md') || return 1
+	for f in $files; do
+		git -C "$dir" show "${tag}:${f}" || return 1
+		echo
+	done
+}
+
 case "${1:-}" in
 	upstream)
 		[ $# -ge 3 ] || { echo "usage: $0 upstream <prev-tag> <tag> [<git-dir>]" >&2; exit 1; }
 		upstream "$2" "$3" "${4:-.}"
 		;;
+	notices)
+		[ $# -ge 3 ] || { echo "usage: $0 notices <prev-tag> <tag> [<git-dir>]" >&2; exit 1; }
+		notices "$2" "$3" "${4:-.}"
+		;;
 	*)
-		echo "usage: $0 upstream <prev-tag> <tag> [<git-dir>]" >&2
+		echo "usage: $0 upstream|notices <prev-tag> <tag> [<git-dir>]" >&2
 		exit 1
 		;;
 esac

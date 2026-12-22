@@ -12,6 +12,7 @@ on:
       - '.github/scripts/release-checksums.sh'
       - '.github/scripts/release-gate.sh'
       - '.github/scripts/release-notes.sh'
+      - '.github/release-notes/**'
       - '.github/scripts/test-release-checks.sh'
       - '.github/workflows/xenia-release-checks-selftest.yml'
   workflow_dispatch:
