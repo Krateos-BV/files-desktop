@@ -769,6 +769,8 @@ jobs:
           {
             echo "Xenia Files ${GITHUB_REF_NAME} (client version ${CLIENT_VERSION}, commit ${GITHUB_SHA})."
             echo
+            # XEN-550: warnings users need before upgrading (.github/release-notes/).
+            .github/scripts/release-notes.sh notices "${PREV}" "${GITHUB_REF_NAME}"
             echo "| Platform | Asset | Signing |"
             echo "|---|---|---|"
             echo "| macOS (arm64) | .dmg (drag to Applications) | $(state "${MACOS_SIGN}" 'signed and notarised (Developer ID)') |"

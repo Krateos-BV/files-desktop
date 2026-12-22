@@ -84,5 +84,14 @@ if grep -q "upstream: fix thing" <<<"$out" && grep -q "upstream: other thing" <<
 	echo "PASS notes list the upstream commits only"; pass=$((pass+1)); else echo "FAIL notes upstream list"; echo "$out"; failn=$((failn+1)); fi
 [ -z "$("$here/release-notes.sh" upstream "" v26.12.2 "$r")" ] && { echo "PASS notes empty without previous tag"; pass=$((pass+1)); } || { echo "FAIL notes empty"; failn=$((failn+1)); }
 
+# XEN-550: a notice file added since the previous release is in the notes once, and
+# drops out of the following release by itself.
+mkdir -p "$r/.github/release-notes"
+printf '### Rename warning\n' > "$r/.github/release-notes/rename.md"; g add .github; g commit -qm "notice"; g tag v26.12.3
+echo z > "$r/z"; g add z; g commit -qm "later"; g tag v26.12.4
+[ "$("$here/release-notes.sh" notices v26.12.2 v26.12.3 "$r")" = "### Rename warning" ] && { echo "PASS notice added since previous release is included"; pass=$((pass+1)); } || { echo "FAIL notice included"; failn=$((failn+1)); }
+n=$("$here/release-notes.sh" notices v26.12.3 v26.12.4 "$r") && [ -z "$n" ] && { echo "PASS notice not repeated in the next release"; pass=$((pass+1)); } || { echo "FAIL notice repeated"; failn=$((failn+1)); }
+n=$("$here/release-notes.sh" notices "" v26.12.3 "$r") && [ -z "$n" ] && { echo "PASS no notices without previous tag"; pass=$((pass+1)); } || { echo "FAIL notices without previous tag"; failn=$((failn+1)); }
+
 echo "$pass passed, $failn failed"
 [ "$failn" -eq 0 ]
