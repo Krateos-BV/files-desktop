@@ -311,7 +311,7 @@ jobs:
       - name: Install Craft Master with Nextcloud Client Deps
         shell: pwsh
         run: |
-          & cmd /C "git clone -q --depth=1 https://invent.kde.org/packaging/craftmaster.git ${{ env.CRAFT_MASTER_LOCATION }} 2>&1"
+          & cmd /C "git clone -q --depth=1 https://github.com/KDE/craftmaster.git ${{ env.CRAFT_MASTER_LOCATION }} 2>&1"
 
           function craft() {
               python "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
@@ -538,14 +538,17 @@ jobs:
           if [ "${SIGN}" = "true" ]; then
             SIGN_ARGS=(--code-sign-identity "${CODESIGN_IDENTITY}")
           fi
+          # mac-crafter reads the blueprint refs from craftmaster.ini (stable-35.0).
+          # The client blueprints stay on stable-34.0, as before the upstream sync.
+          # The KDE blueprints already ended up on stable-35.0 through craftmaster.ini.
+          sed -i '' 's|^craft/craft-blueprints-nextcloud.revision = .*|craft/craft-blueprints-nextcloud.revision = stable-34.0|' "${GITHUB_WORKSPACE}/craftmaster.ini"
+          grep -qx 'craft/craft-blueprints-nextcloud.revision = stable-34.0' "${GITHUB_WORKSPACE}/craftmaster.ini"
           swift run mac-crafter build "${GITHUB_WORKSPACE}" \
             --app-name "Xenia Files" \
             --arch arm64 \
             --build-file-provider-module \
             --disable-auto-updater \
-            --kde-blueprints-git-ref stable-34.0 \
-            --client-blueprints-git-url https://github.com/nextcloud/craft-blueprints-nextcloud.git \
-            --client-blueprints-git-ref stable-34.0 \
+            --no-build-tests \
             --build-path "${RUNNER_TEMP}/mc-build" \
             --product-path "${RUNNER_TEMP}/mc-product" \
             ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}

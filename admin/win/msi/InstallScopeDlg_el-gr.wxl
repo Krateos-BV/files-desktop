@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<!-- Texts of the installation scope wizard page (InstallScopeDlg.wxs) -->
+<WixLocalization Culture="el-gr" Codepage="1253" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+    <String Id="NcInstallScopeDlgPerMachine">Εγκατάσταση για όλους τους χρήστες αυτού του &amp;υπολογιστή</String>
+    <String Id="NcInstallScopeDlgPerUser">Εγκατάσταση μόνο για &amp;εμένα ([LogonUser])</String>
+    <String Id="NcInstallScopeDlgPerUserWarning">Με αυτή την επιλογή, η Εξερεύνηση αρχείων δεν μπορεί να εμφανίσει τα εικονίδια κατάστασης συγχρονισμού αρχείων και φακέλων όταν χρησιμοποιείται επιλεκτικός συγχρονισμός. Τα εικονικά αρχεία δεν επηρεάζονται.</String>
+</WixLocalization>

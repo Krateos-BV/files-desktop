@@ -10,7 +10,7 @@ import NextcloudFileProviderKitMocks
 import Testing
 @testable import TestInterface
 
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(1)))
 struct RemoteInterfaceExtensionTests {
     private func capabilitiesFromMockJSON(jsonString: String = mockCapabilities) -> (Capabilities, Data) {
         let data = jsonString.data(using: .utf8)!
@@ -25,6 +25,27 @@ struct RemoteInterfaceExtensionTests {
         return (session, task, completion)
     }
 
+    private func makeMockKit(account: Account, sessionKey: String) -> NextcloudKit {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockHTTPURLProtocol.self]
+        let kit = NextcloudKit()
+        kit.nkCommonInstance.nksessions.append(NKSession(
+            nkCommonInstance: kit.nkCommonInstance,
+            urlBase: account.serverUrl,
+            user: account.username,
+            userId: account.id,
+            password: account.password,
+            account: sessionKey,
+            userAgent: "RemoteInterfaceTests",
+            groupIdentifier: "",
+            httpMaximumConnectionsPerHost: 1,
+            httpMaximumConnectionsPerHostInDownload: 1,
+            httpMaximumConnectionsPerHostInUpload: 1,
+            sessionDataOverride: Alamofire.Session(configuration: configuration)
+        ))
+        return kit
+    }
+
     /// Each test instance uses its own key in the shared capabilities cache.
     let testAccount = Account(
         user: "a1",
@@ -33,6 +54,149 @@ struct RemoteInterfaceExtensionTests {
         password: "pass"
     )
     let otherAccount = Account(user: "a2", id: "2", serverUrl: "example.com", password: "word")
+
+    @Test(arguments: [
+        (207, "/.instance/previous/../cloud/remote.php/dav/files/test%20user/", true),
+        (207, "/.instance/cloud/remote.php/dav/files/test%20user", true),
+        (207, "/.instance/cloud/remote.php/dav/files/test%20user/.__NC_ROOT__/", false),
+        (207, nil, false),
+        (200, nil, false),
+        (401, nil, false)
+    ] as [(Int, String?, Bool)])
+    func authenticationRequiresDAVFilesRoot(
+        statusCode: Int,
+        href: String?,
+        authenticates: Bool
+    ) async throws {
+        let host = "\(UUID().uuidString.lowercased()).example.invalid"
+        let account = Account(
+            user: "login",
+            id: "test user",
+            serverUrl: "https://\(host)/.instance/previous/../cloud",
+            password: "test"
+        )
+        let requestURL = try #require(URL(string: account.davFilesUrl + "/"))
+        let sessionKey = UUID().uuidString
+        let kit = makeMockKit(account: account, sessionKey: sessionKey)
+        defer {
+            kit.removeDAVValidationSession(sessionKey)
+            MockHTTPURLProtocol.removeHandlers(forHost: host)
+        }
+
+        let body: String
+        let contentType: String
+        if statusCode == 207 {
+            let resource = href.map { href in
+                """
+                <x:response>
+                  <x:href>\(href)</x:href>
+                  <x:propstat>
+                    <x:prop><x:resourcetype><x:collection/></x:resourcetype></x:prop>
+                    <x:status>HTTP/1.1 200 OK</x:status>
+                  </x:propstat>
+                </x:response>
+                """
+            } ?? ""
+            body = #"<x:multistatus xmlns:x="DAV:">"# + resource + "</x:multistatus>"
+            contentType = "application/xml"
+        } else {
+            body = "<html><body>Please sign in</body></html>"
+            contentType = "text/html"
+        }
+
+        await confirmation("Depth-zero request for the account's files root") { requested in
+            MockHTTPURLProtocol.setHandlers(
+                forHost: host,
+                start: { http in
+                    requested()
+                    #expect(http.request.httpMethod == "PROPFIND")
+                    #expect(http.request.value(forHTTPHeaderField: "Depth") == "0")
+                    #expect(http.request.url?.path(percentEncoded: true) == requestURL.path(percentEncoded: true))
+                    http.respond(
+                        status: statusCode,
+                        headers: ["Content-Type": contentType],
+                        body: Data(body.utf8)
+                    )
+                },
+                stop: { _ in }
+            )
+            let result = await kit.tryAuthenticationAttempt(
+                account: account,
+                sessionKey: sessionKey,
+                options: .init(checkInterceptor: false)
+            )
+            #expect(result == (authenticates ? .success : .authenticationError))
+        }
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func uploadDestinationChecksDAVResponsePath(inSubfolder: Bool, differentResponseName: Bool) async throws {
+        let host = "bücher-\(UUID().uuidString.lowercased()).example.invalid"
+        let serverUrl = "https://\(host)/instance/"
+        let server = try #require(URL(string: serverUrl))
+        let normalizedHost = try #require(server.host)
+        let account = Account(user: "user", id: "userId", serverUrl: serverUrl, password: "password")
+        let normalizedFilesPath = "/instance" + Account.webDavFilesUrlSuffix + account.id
+        let normalizedRoot = "https://" + normalizedHost + normalizedFilesPath
+        var parent = SendableItemMetadata(ocId: "folder-id", fileName: "Folder", account: account)
+        parent.serverUrl = normalizedRoot
+        parent.directory = true
+
+        let fileName = "Caf\u{00E9}%2F.txt"
+        let requestPath = (inSubfolder ? parent.remotePath() : account.davFilesUrl) + "/" + fileName
+        let encodedRequestPath = try #require(requestPath.urlEncoded)
+        let requestURL = try #require(URL(string: encodedRequestPath))
+        let expectedPath = requestURL.path(percentEncoded: true)
+        let encodedResponseName = differentResponseName ? "Cafe%CC%81%252F.txt" : "Caf%C3%A9%252F.txt"
+        let responseParent = normalizedFilesPath + (inSubfolder ? "/Folder" : "")
+        let listing = """
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+          <d:response><d:href>\(responseParent)/\(encodedResponseName)</d:href><d:propstat>
+            <d:prop><oc:id>file-id</oc:id><d:getetag>"file-etag"</d:getetag></d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status>
+          </d:propstat></d:response>
+        </d:multistatus>
+        """
+        let kit = makeMockKit(account: account, sessionKey: account.ncKitAccount)
+        let requestHost = try #require(requestURL.host)
+        let hosts = Set([requestHost, normalizedHost])
+        defer {
+            kit.removeDAVValidationSession(account.ncKitAccount)
+            hosts.forEach { MockHTTPURLProtocol.removeHandlers(forHost: $0) }
+        }
+        try await confirmation("Depth-zero lookup") { requested in
+            for host in hosts {
+                MockHTTPURLProtocol.setHandlers(
+                    forHost: host,
+                    start: { http in
+                        requested()
+                        #expect(http.request.httpMethod == "PROPFIND")
+                        #expect(http.request.value(forHTTPHeaderField: "Depth") == "0")
+                        #expect(http.request.url?.path(percentEncoded: true) == expectedPath)
+                        http.respond(status: 207, headers: ["Content-Type": "application/xml"], body: Data(listing.utf8))
+                    },
+                    stop: { _ in }
+                )
+            }
+            let destination = await kit.uploadDestination(
+                at: requestPath,
+                account: account,
+                sourceMetadata: inSubfolder ? parent : nil,
+                taskHandler: { _ in }
+            )
+            if differentResponseName {
+                guard case .failure(.invalidResponseError) = destination else {
+                    Issue.record("The destination had a different path in the response.")
+                    return
+                }
+            } else {
+                let matching = try #require(try destination.get())
+                #expect(matching.metadata.ocId == "file-id")
+                #expect(matching.metadata.etag == "file-etag")
+                #expect(matching.metadata.remotePath() == "https://\(normalizedHost)\(responseParent)/\(fileName)")
+            }
+        }
+    }
 
     @Test(arguments: [false, true])
     func cancellingCapabilitiesCallersPreservesRequestUntilLastCaller(cancelRemainingCaller: Bool) async throws {
@@ -53,12 +217,9 @@ struct RemoteInterfaceExtensionTests {
                 #expect(options.customHeader == nil)
                 taskHandler(networkTask)
                 startedContinuation.yield(())
-                do {
-                    guard try await nextTestValue(from: finish) != nil else {
-                        return (account.ncKitAccount, nil, nil, .invalidResponseError)
-                    }
-                } catch {
-                    return (account.ncKitAccount, nil, nil, .cancelled)
+                var finishIterator = finish.makeAsyncIterator()
+                guard await finishIterator.next() != nil else {
+                    return (account.ncKitAccount, nil, nil, Task.isCancelled ? .cancelled : .invalidResponseError)
                 }
                 #expect(!Task.isCancelled)
                 return (account.ncKitAccount, capabilities, data, .success)
@@ -84,7 +245,7 @@ struct RemoteInterfaceExtensionTests {
             }
             progress.cancel()
 
-            let cancelled = try await testTaskValue(of: first)
+            let cancelled = try await testTaskValue(of: first, timeout: progressCancellationTimeout)
             #expect(cancelled.error.errorCode == NSURLErrorCancelled)
             #expect(cancelled.capabilities == nil)
             #expect(networkTask.state == .suspended)
@@ -100,7 +261,11 @@ struct RemoteInterfaceExtensionTests {
             #expect(result.error == .success)
             #expect(result.capabilities == capabilities)
             #expect(result.data == data)
-            let cached = await remote.currentCapabilities(account: testAccount)
+            let cacheOnlyRemote = TestableRemoteInterface { account, _, _ in
+                Issue.record("The shared capabilities response must be cached")
+                return (account.ncKitAccount, nil, nil, .invalidResponseError)
+            }
+            let cached = await cacheOnlyRemote.currentCapabilities(account: testAccount)
             #expect(cached.error == .success)
             #expect(cached.capabilities == capabilities)
             #expect(cached.data == nil)
@@ -123,8 +288,14 @@ struct RemoteInterfaceExtensionTests {
         let (releaseOld, releaseOldContinuation) = AsyncStream<Void>.makeStream()
         let (releaseNew, releaseNewContinuation) = AsyncStream<Void>.makeStream()
         // Separate gates let the backend deliver a late response despite its caller's cancellation.
-        let oldGate = Task.detached { try? await nextTestValue(from: releaseOld) }
-        let newGate = Task.detached { try? await nextTestValue(from: releaseNew) }
+        let oldGate = Task.detached {
+            var iterator = releaseOld.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+        let newGate = Task.detached {
+            var iterator = releaseNew.makeAsyncIterator()
+            _ = await iterator.next()
+        }
         defer {
             startedContinuation.finish()
             releaseOldContinuation.finish()
@@ -137,7 +308,7 @@ struct RemoteInterfaceExtensionTests {
                 taskHandler(networkTask)
             }
             startedContinuation.yield(())
-            _ = await oldGate.value
+            await oldGate.value
             if registerAfterCancellation {
                 taskHandler(networkTask)
             }
@@ -156,7 +327,7 @@ struct RemoteInterfaceExtensionTests {
         }
         let replacementRemote = TestableRemoteInterface { account, _, _ in
             startedContinuation.yield(())
-            _ = await newGate.value
+            await newGate.value
             #expect(!Task.isCancelled)
             return (account.ncKitAccount, newCapabilities, newData, .success)
         }
@@ -258,7 +429,7 @@ struct RemoteInterfaceExtensionTests {
             )
             #expect(result.file == nil)
             #expect(result.chunksDirectory == chunksDirectory)
-            return result.nkError.errorCode
+            return result.failure?.underlyingError.errorCode
         }
         #expect(await task.value == NSURLErrorCancelled)
     }

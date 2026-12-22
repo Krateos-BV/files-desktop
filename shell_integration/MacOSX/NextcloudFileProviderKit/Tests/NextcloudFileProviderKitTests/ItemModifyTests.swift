@@ -6,7 +6,8 @@ import Alamofire
 @testable import NextcloudFileProviderKit
 import NextcloudFileProviderKitMocks
 import NextcloudFileProviderXPC
-import NextcloudKit
+@testable import NextcloudKit
+import os
 import TestInterface
 import UniformTypeIdentifiers
 import XCTest
@@ -279,10 +280,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    func testCancelledUploadRemainsUnuploadedAfterPaginatedListing() async throws {
+    func testCancelledUploadRemainsUnuploadedAfterCompleteListing() async throws {
         expectLoggedErrors()
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        let listingInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, pagination: true)
+        let listingInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let progress = Progress()
         let log = FileProviderLogMock()
         let dbManager = Self.dbManager
@@ -304,17 +305,18 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let item = Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: dbManager)
         let target = Item(metadata: targetMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: dbManager)
 
-        @Sendable func assertPageReportsPendingUpload() async {
-            let page = await Enumerator.readServerUrl(
+        @Sendable func assertListingReportsPendingUpload() async {
+            let listing = await Enumerator.readServerUrl(
                 Self.account.davFilesUrl,
-                pageSettings: (nil, 0, 100),
                 account: Self.account,
                 remoteInterface: listingInterface,
                 dbManager: dbManager,
+                depth: .targetAndDirectChildren,
+                persistDeletions: false,
                 log: log
             )
-            XCTAssertNil(page.error)
-            let listed = page.metadatas?.first { $0.ocId == ocId }
+            XCTAssertNil(listing.error)
+            let listed = listing.metadatas?.first { $0.ocId == ocId }
             XCTAssertEqual(listed?.uploaded, false)
             XCTAssertEqual(listed?.etag, localETag)
             XCTAssertEqual(listed?.size, localSize)
@@ -325,7 +327,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             let remoteCopy = listingInterface.rootItem?.children.first { $0.identifier == ocId }
             remoteCopy?.versionIdentifier = remoteETag
             remoteCopy?.data = remoteContents
-            await assertPageReportsPendingUpload()
+            await assertListingReportsPendingUpload()
             progress.cancel()
             let cancelled = await waitForCancellation()
             XCTAssertTrue(cancelled, "Cancellation must reach the upload")
@@ -342,7 +344,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(modifiedItem)
         XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
-        await assertPageReportsPendingUpload()
+        await assertListingReportsPendingUpload()
         let stored = try XCTUnwrap(dbManager.itemMetadata(ocId: ocId))
         XCTAssertFalse(stored.uploaded)
         XCTAssertEqual(stored.status, Status.uploadError.rawValue)
@@ -355,6 +357,133 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         expectLoggedErrors()
         try await assertFailedContentModificationRemainsUnuploaded(errorCode: NSURLErrorCancelled, chunkSize: nil, cancelDuringUpload: true)
         try await assertFailedContentModificationRemainsUnuploaded(errorCode: NSURLErrorCancelled, chunkSize: 2, cancelDuringUpload: true)
+    }
+
+    func testOlderUploadCannotCompleteNewerEdit() async throws {
+        expectLoggedErrors()
+        try await assertOlderUploadLeavesNewerEditPending(uploadError: nil)
+    }
+
+    func testOlderUploadFailureCannotResetNewerEdit() async throws {
+        expectLoggedErrors()
+        try await assertOlderUploadLeavesNewerEditPending(
+            uploadError: NKError(statusCode: 500, fallbackDescription: "Upload failed")
+        )
+    }
+
+    private func assertOlderUploadLeavesNewerEditPending(uploadError: NKError?) async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remote.uploadError = uploadError
+        let cached = remoteItem.toItemMetadata(account: Self.account)
+        let dbManager = Self.dbManager
+        dbManager.addItemMetadata(cached)
+        let item = Item(
+            metadata: cached,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: dbManager
+        )
+        let editedContents = Data("First edit".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        try editedContents.write(to: contentsURL)
+
+        remote.uploadHandler = {
+            guard let firstAttempt = dbManager.itemMetadata(ocId: cached.ocId),
+                  let newerAttempt = dbManager.setStatusForItemMetadata(firstAttempt, status: .uploading)
+            else {
+                XCTFail("Could not start the newer edit")
+                return
+            }
+            XCTAssertEqual(firstAttempt.session?.isEmpty, false)
+            XCTAssertNotEqual(newerAttempt.session, firstAttempt.session)
+        }
+
+        let (modified, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: [.contents],
+            contents: contentsURL,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(modified)
+        if uploadError == nil {
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+            XCTAssertEqual(remoteItem.data, editedContents)
+        } else {
+            XCTAssertNotNil(error)
+        }
+        XCTAssertEqual(remote.uploadOperationCount, 1)
+        let stored = try XCTUnwrap(dbManager.itemMetadata(ocId: cached.ocId))
+        XCTAssertEqual(stored.etag, cached.etag)
+        XCTAssertEqual(stored.status, Status.uploading.rawValue)
+        XCTAssertFalse(stored.uploaded)
+        XCTAssertEqual(stored.session?.isEmpty, false)
+    }
+
+    func testConcurrentEditCannotMoveOrUploadWhileAnotherEditIsWriting() async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let activeRemote = MockRemoteInterface(account: account, rootItem: rootItem)
+        let retryRemote = MockRemoteInterface(account: account, rootItem: rootItem)
+        let original = remoteItem.toItemMetadata(account: account)
+        dbManager.addItemMetadata(original)
+
+        let item = Item(
+            metadata: original,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: activeRemote,
+            dbManager: dbManager
+        )
+        let retryItem = Item(
+            metadata: original,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: retryRemote,
+            dbManager: dbManager
+        )
+        var renamed = original
+        renamed.apply(fileName: "retry.txt")
+        let retryTarget = Item(
+            metadata: renamed,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: retryRemote,
+            dbManager: dbManager
+        )
+        let contents = Data("Active edit".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try contents.write(to: contentsURL)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+
+        activeRemote.uploadHandler = {
+            let (reported, error) = await retryItem.modify(
+                itemTarget: retryTarget,
+                changedFields: [.filename, .contents],
+                contents: contentsURL,
+                dbManager: dbManager
+            )
+            XCTAssertNil(reported)
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+            XCTAssertNil(retryRemote.lastMoveRemotePathSource)
+            XCTAssertEqual(retryRemote.uploadOperationCount, 0)
+        }
+
+        let (reported, error) = await item.modify(
+            itemTarget: item,
+            changedFields: [.contents],
+            contents: contentsURL,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(error)
+        XCTAssertEqual(reported?.filename, original.fileName)
+        XCTAssertEqual(remoteItem.data, contents)
+        XCTAssertEqual(activeRemote.uploadOperationCount, 1)
+        XCTAssertFalse(dbManager.hasActiveItemModification(ocId: original.ocId))
     }
 
     func testCancellationDuringSuccessfulChunkAssemblyPersistsModifiedItem() async throws {
@@ -373,10 +502,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         metadata.downloaded = true
         Self.dbManager.addItemMetadata(metadata)
         let originalETag = metadata.etag
-        let uploadedItemIdentifier = metadata.ocId
-        remoteInterface.uploadHandler = {
-            remoteInterface.rootItem?.children.first { $0.identifier == uploadedItemIdentifier }?.versionIdentifier = "assembled-etag"
-        }
+        remoteInterface.uploadCommittedETag = "assembled-etag"
         let contents = Data("Updated content".utf8)
         let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try contents.write(to: contentsURL)
@@ -471,6 +597,71 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(
             remoteItem.remotePath, targetItemMetadata.serverUrl + "/" + targetItemMetadata.fileName
         )
+    }
+
+    func testRetryMoveAndEditUsesRediscoveredFilename() async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let remoteInterface = MockRemoteInterface(account: account, rootItem: rootItem)
+        dbManager.addItemMetadata(remoteFolder.toItemMetadata(account: account))
+
+        let original = remoteItem.toItemMetadata(account: account)
+        dbManager.addItemMetadata(original)
+        let pending = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+        dbManager.recordUploadFailure(
+            pending,
+            errorDescription: "Not Found",
+            staleLockToken: nil
+        )
+        let targetBeforeRename = Item(
+            metadata: original,
+            parentItemIdentifier: .init(remoteFolder.identifier),
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager
+        )
+
+        let rediscoveredFilename = "server-renamed.txt"
+        remoteItem.name = rediscoveredFilename
+        remoteItem.remotePath = account.davFilesUrl + "/" + rediscoveredFilename
+        let read = await Enumerator.readServerUrl(
+            remoteItem.remotePath,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager,
+            depth: .target,
+            log: FileProviderLogMock()
+        )
+        XCTAssertNil(read.error)
+        let rediscovered = try XCTUnwrap(dbManager.itemMetadata(ocId: original.ocId))
+        XCTAssertEqual(rediscovered.fileName, rediscoveredFilename)
+        XCTAssertEqual(rediscovered.status, Status.uploadError.rawValue)
+        let currentItem = Item(
+            metadata: rediscovered,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remoteInterface,
+            dbManager: dbManager
+        )
+
+        let contents = Data("Pending edit".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try contents.write(to: contentsURL)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        let (modified, error) = await currentItem.modify(
+            itemTarget: targetBeforeRename,
+            changedFields: [.parentItemIdentifier, .contents],
+            contents: contentsURL,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(error)
+        let expectedPath = remoteFolder.remotePath + "/" + rediscoveredFilename
+        XCTAssertEqual(modified?.metadata.remotePath(), expectedPath)
+        XCTAssertEqual(dbManager.itemMetadata(ocId: original.ocId)?.remotePath(), expectedPath)
+        XCTAssertEqual(remoteItem.remotePath, expectedPath)
+        XCTAssertEqual(remoteItem.data, contents)
+        XCTAssertEqual(remoteFolder.children.map(\.identifier), [original.ocId])
     }
 
     /// Real Nextcloud servers echo the upload's `X-OC-Mtime` back via a
@@ -742,20 +933,15 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
 
         XCTAssertNil(modifiedItem)
-        // The lock token is the upload precondition, so the pre-lock base etag is not
-        // also sent as If-Match. A 412 therefore keeps its stale-lock meaning.
+        // The lock token is the upload precondition, so the pre-lock ETag is not sent as If-Match.
         XCTAssertNil(remoteInterface.lastUploadIfMatchHeader)
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .cannotSynchronize)
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
         let updatedMetadata = Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)
-        XCTAssertNil(updatedMetadata?.lockToken, "Stale lock token must be cleared on 412.")
+        XCTAssertNil(updatedMetadata?.lockToken)
+        XCTAssertEqual(updatedMetadata?.status, Status.uploadAwaitingReconciliation.rawValue)
     }
 
-    /// With conflict detection active, the content upload must carry an
-    /// `If-Match` precondition set to the (quoted) base etag so the server can
-    /// reject a write that would clobber a newer version. On macOS 26+ this is
-    /// requested by the system via `.failOnConflict`; on older systems the
-    /// heuristic sends it unconditionally.
-    func testModifyPassesIfMatchWhenConflictDetectionActive() async throws {
+    func testModifyPassesIfMatchWithoutConflictOption() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
 
         let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
@@ -780,17 +966,10 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             dbManager: Self.dbManager
         )
 
-        let options: NSFileProviderModifyItemOptions = if #available(macOS 26.0, *) {
-            .failOnConflict
-        } else {
-            []
-        }
-
         let (modifiedItem, error) = await item.modify(
             itemTarget: targetItem,
             changedFields: [.contents, .contentModificationDate],
             contents: newContentsUrl,
-            options: options,
             dbManager: Self.dbManager
         )
 
@@ -800,6 +979,110 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             remoteInterface.lastUploadIfMatchHeader, "\"0\"",
             "Content upload must carry If-Match set to the quoted base etag."
         )
+    }
+
+    func testModifyBeforeFirstSyncUsesVerifiedServerVersion() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.enforceUploadIfMatch = true
+
+        var itemMetadata = remoteItem.toItemMetadata(account: Self.account)
+        itemMetadata.uploaded = true
+        itemMetadata.downloaded = true
+        Self.dbManager.addItemMetadata(itemMetadata)
+        remoteItem.versionIdentifier = "first-sync-server-etag"
+        let initialRemoteContents = remoteItem.data
+
+        let contents = Data("Updated content".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        try contents.write(to: contentsURL)
+
+        let item = Item(
+            metadata: itemMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        let baseVersion = NSFileProviderItemVersion(
+            contentVersion: NSFileProviderItemVersion.beforeFirstSyncComponent,
+            metadataVersion: item.itemVersion.metadataVersion
+        )
+
+        if #available(macOS 26.0, *) {
+            let (modifiedItem, error) = await item.modify(
+                itemTarget: item,
+                baseVersion: baseVersion,
+                changedFields: [.contents],
+                contents: contentsURL,
+                options: .failOnConflict,
+                dbManager: Self.dbManager
+            )
+            XCTAssertNil(modifiedItem)
+            XCTAssertEqual((error as? NSFileProviderError)?.code, .localVersionConflictingWithServer)
+            XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+            XCTAssertEqual(remoteItem.data, initialRemoteContents)
+        }
+
+        itemMetadata.status = Status.uploadError.rawValue
+        Self.dbManager.addItemMetadata(itemMetadata)
+        let (modifiedItem, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: baseVersion,
+            changedFields: [.contents],
+            contents: contentsURL,
+            dbManager: Self.dbManager
+        )
+        XCTAssertNil(error)
+        XCTAssertNotNil(modifiedItem)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"first-sync-server-etag\"")
+        XCTAssertEqual(remoteItem.data, contents)
+    }
+
+    func testModifyBeforeFirstSyncDoesNotRenameAReusedServerPath() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(itemMetadata)
+        remoteItem.identifier = "reused-path-item"
+        let originalPath = remoteItem.remotePath
+
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        try Data("Updated content".utf8).write(to: contentsURL)
+
+        let item = Item(
+            metadata: itemMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        var targetMetadata = itemMetadata
+        targetMetadata.fileName = "renamed.txt"
+        let target = Item(
+            metadata: targetMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        let baseVersion = NSFileProviderItemVersion(
+            contentVersion: NSFileProviderItemVersion.beforeFirstSyncComponent,
+            metadataVersion: item.itemVersion.metadataVersion
+        )
+
+        let (modifiedItem, error) = await item.modify(
+            itemTarget: target,
+            baseVersion: baseVersion,
+            changedFields: [.contents, .filename],
+            contents: contentsURL,
+            dbManager: Self.dbManager
+        )
+        XCTAssertNil(modifiedItem)
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
+        XCTAssertEqual(remoteItem.remotePath, originalPath)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
     }
 
     /// The server changes the etag while acquiring an exclusive token lock, but
@@ -863,23 +1146,21 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNotEqual(modifiedItem?.itemVersion.contentVersion, Data("etag-before-lock".utf8))
     }
 
-    /// macOS 26+: a 412 from the server while `If-Match` was sent means the
-    /// server copy changed under us. With `.failOnConflict` the extension must
-    /// return `.localVersionConflictingWithServer` so the system creates a conflict
-    /// copy — and must not commit the rejected upload.
-    func testModifyNativeConflictReturnsLocalVersionConflict() async throws {
+    func testModifyReportsNativeConflictAfterFolderListing() async throws {
         expectLoggedErrors()
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("Native fail-on-conflict requires macOS 26+")
         }
 
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        remoteInterface.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition Failed")
+        remoteInterface.enforceUploadIfMatch = true
 
         var itemMetadata = remoteItem.toItemMetadata(account: Self.account)
         itemMetadata.uploaded = true
         itemMetadata.downloaded = true
         Self.dbManager.addItemMetadata(itemMetadata)
+        remoteItem.versionIdentifier = "server-after-conflict"
+        let serverContents = remoteItem.data
 
         let newContentsUrl = FileManager.default.temporaryDirectory
             .appendingPathComponent("modify-native-conflict")
@@ -902,6 +1183,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         let (modifiedItem, error) = await item.modify(
             itemTarget: targetItem,
+            baseVersion: item.itemVersion,
             changedFields: [.contents, .contentModificationDate],
             contents: newContentsUrl,
             options: .failOnConflict,
@@ -909,36 +1191,68 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
 
         XCTAssertNil(modifiedItem)
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .localVersionConflictingWithServer)
+        XCTAssertEqual((error as? CocoaError)?.code, .fileWriteUnknown)
         XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"0\"")
 
         let updated = Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)
-        XCTAssertNotEqual(
-            updated?.status, Status.normal.rawValue,
-            "A rejected upload must not be committed as a normal, synced item."
+        XCTAssertEqual(updated?.status, Status.uploadAwaitingReconciliation.rawValue)
+        XCTAssertEqual(updated?.hasPendingUpload, true)
+        XCTAssertEqual(updated?.etag, itemMetadata.etag)
+
+        let read = await Enumerator.readServerUrl(
+            Self.account.davFilesUrl,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            depth: .targetAndDirectChildren,
+            log: FileProviderLogMock()
         )
+
+        XCTAssertNil(read.error)
+        XCTAssertEqual(read.changes?.updated.first { $0.ocId == itemMetadata.ocId }?.etag, remoteItem.versionIdentifier)
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.etag, remoteItem.versionIdentifier)
+
+        let (retriedItem, retryError) = await item.modify(
+            itemTarget: targetItem,
+            baseVersion: item.itemVersion,
+            changedFields: [.contents],
+            contents: newContentsUrl,
+            options: .failOnConflict,
+            dbManager: Self.dbManager
+        )
+
+        XCTAssertNil(retriedItem)
+        XCTAssertEqual((retryError as? NSFileProviderError)?.code, .localVersionConflictingWithServer)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 1)
+        XCTAssertEqual(remoteItem.data, serverContents)
     }
 
-    /// macOS < 26: no conflict-copy contract exists, so a detected conflict
-    /// (412 while `If-Match` was sent) must fail transiently — an NSCocoaError
-    /// outside the resolvable NSFileProviderError set — so the system re-drives the
-    /// edit after re-enumeration instead of silently overwriting the server copy.
-    func testModifyHeuristicConflictReturnsTransientError() async throws {
-        guard #unavailable(macOS 26.0) else {
-            throw XCTSkip("Below-26 heuristic path; macOS 26+ uses the native mechanism.")
-        }
+    func testChunkedModifyWithoutConflictOptionLeavesRejectionPending() async throws {
+        expectLoggedErrors()
+        try await assertChunkedModifyLeavesRejectionPending(preparationError: nil)
+    }
 
+    func testChunkFolderFailureLeavesTheEditAwaitingAListing() async throws {
+        expectLoggedErrors()
+        try await assertChunkedModifyLeavesRejectionPending(preparationError: .errorChunkCreateFolder)
+    }
+
+    private func assertChunkedModifyLeavesRejectionPending(preparationError: NKError?) async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
-        remoteInterface.uploadError = NKError(statusCode: 412, fallbackDescription: "Precondition Failed")
+        remoteInterface.enforceUploadIfMatch = true
+        remoteInterface.chunkPreparationError = preparationError
 
         var itemMetadata = remoteItem.toItemMetadata(account: Self.account)
         itemMetadata.uploaded = true
         itemMetadata.downloaded = true
         Self.dbManager.addItemMetadata(itemMetadata)
+        remoteItem.versionIdentifier = "server-after-conflict"
+        let serverContents = remoteItem.data
 
         let newContentsUrl = FileManager.default.temporaryDirectory
-            .appendingPathComponent("modify-heuristic-conflict")
+            .appendingPathComponent(UUID().uuidString)
         try "Updated content".write(to: newContentsUrl, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: newContentsUrl) }
 
         let item = Item(
             metadata: itemMetadata,
@@ -959,6 +1273,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             itemTarget: targetItem,
             changedFields: [.contents, .contentModificationDate],
             contents: newContentsUrl,
+            forcedChunkSize: 3,
             dbManager: Self.dbManager
         )
 
@@ -966,7 +1281,12 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let nsError = error as NSError?
         XCTAssertEqual(nsError?.domain, NSCocoaErrorDomain)
         XCTAssertEqual(nsError?.code, NSFileWriteUnknownError)
-        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"0\"")
+        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, preparationError == nil ? "\"0\"" : nil)
+        XCTAssertEqual(remoteInterface.uploadOperationCount, preparationError == nil ? 1 : 0)
+        XCTAssertEqual(remoteItem.data, serverContents)
+        let pending = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId))
+        XCTAssertTrue(pending.hasPendingUpload)
+        XCTAssertEqual(pending.status, Status.uploadAwaitingReconciliation.rawValue)
     }
 
     func testModifyWith423ClearsLockToken() async throws {
@@ -1093,6 +1413,383 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             remoteFolder.remotePath, modifiedFolderMetadata.serverUrl + "/" + modifiedFolderMetadata.fileName
         )
         // We do not yet support modification of folder contents
+    }
+
+    func testMoveCollisionOmitsCachedLiveDestinationItem() async throws {
+        try await assertMove(
+            sourceIsDirectory: true,
+            hasCachedDestination: true,
+            destinationLookup: .listing("other-id"),
+            sourceLookup: .listing("source-id"),
+            expected: .failure(.filenameCollision)
+        )
+    }
+
+    func testMoveReconcilesFolderAlreadyAtDestination() async throws {
+        try await assertMove(
+            sourceIsDirectory: true,
+            hasCachedDestination: true,
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .status(404),
+            expected: .success
+        )
+    }
+
+    func testMoveReconcilesFileWhenSourceWasReplaced() async throws {
+        try await assertMove(
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .listing("replacement-id"),
+            expected: .success
+        )
+    }
+
+    func testMovePreservesNewerCachedPathDuringRecovery() async throws {
+        expectLoggedErrors()
+        try await assertMove(
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .status(404),
+            cachedSourceNameDuringLookup: "newer.txt",
+            expected: .failure(.cannotSynchronize)
+        )
+    }
+
+    func testMoveReturnsAlreadyReconciledMetadataDuringRecovery() async throws {
+        try await assertMove(
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .status(404),
+            cachedSourceNameDuringLookup: "renamed.txt",
+            expected: .success
+        )
+    }
+
+    func testMovePreservesStateWhenBothPathsHaveTheSameIdentifier() async throws {
+        expectLoggedErrors()
+        try await assertMove(
+            sourceIsDirectory: true,
+            hasCachedDestination: true,
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .listing("source-id"),
+            expected: .failure(.cannotSynchronize)
+        )
+    }
+
+    func testMovePreservesStateWhenSourceDisappearsAndDestinationHasAnotherItem() async throws {
+        expectLoggedErrors()
+        try await assertMove(
+            destinationLookup: .listing("other-id"),
+            sourceLookup: .status(404),
+            expected: .failure(.cannotSynchronize)
+        )
+    }
+
+    func testMovePreservesStateWhenSourceLookupFails() async throws {
+        expectLoggedErrors()
+        try await assertMove(
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .status(403),
+            expected: .failure(.cannotSynchronize)
+        )
+    }
+
+    func testMoveStopsWithoutWritingWhenLookupIsCancelled() async throws {
+        try await assertMove(
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .cancelled,
+            expected: .cancelled
+        )
+    }
+
+    func testMoveStopsWithoutWritingWhenProgressIsCancelled() async throws {
+        try await assertMove(
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .status(404),
+            cancelProgressDuringSourceLookup: true,
+            expected: .cancelled
+        )
+    }
+
+    func testMoveReportsServerUnreachableWhenDestinationLookupIsUnavailable() async throws {
+        expectLoggedErrors()
+        try await assertMove(destinationLookup: .status(503), expected: .failure(.serverUnreachable))
+    }
+
+    func testMoveReportsNotAuthenticatedWhenSourceLookupRequiresLogin() async throws {
+        expectLoggedErrors()
+        try await assertMove(
+            destinationLookup: .listing("source-id"),
+            sourceLookup: .status(401),
+            expected: .failure(.notAuthenticated)
+        )
+    }
+
+    func testMoveDoesNotTreatUnsupportedLookupAsCollision() async throws {
+        expectLoggedErrors()
+        try await assertMove(destinationLookup: .status(405), expected: .failure(.cannotSynchronize))
+    }
+
+    func testMovePreservesStateWhenDestinationLookupFails() async throws {
+        expectLoggedErrors()
+        try await assertMove(destinationLookup: .status(404), expected: .failure(.cannotSynchronize))
+    }
+
+    func testMovePreservesStateWhenDestinationIdentityIsUnusable() async throws {
+        expectLoggedErrors()
+        for response in [
+            MoveLookupResponse.listing(""),
+            .listing("source-id", pathSuffixes: ["-other"]),
+            .listing("source-id", pathSuffixes: ["", "-other"])
+        ] {
+            try await assertMove(destinationLookup: response, expected: .failure(.cannotSynchronize))
+        }
+    }
+
+    func testMoveReportsCannotSynchronizeWhenLocked() async throws {
+        expectLoggedErrors()
+        try await assertMove(statusCode: 423, expected: .failure(.cannotSynchronize))
+    }
+
+    private enum ExpectedMoveOutcome: Equatable {
+        case success
+        case failure(NSFileProviderError.Code)
+        case cancelled
+    }
+
+    private enum MoveLookupResponse: Sendable {
+        case listing(String, pathSuffixes: [String] = [""])
+        case status(Int)
+        case cancelled
+
+        func respond(to http: MockHTTPURLProtocol, isDirectory: Bool) {
+            switch self {
+                case let .status(code):
+                    http.respond(status: code)
+                case .cancelled:
+                    http.client?.urlProtocol(http, didFailWithError: URLError(.cancelled))
+                case let .listing(ocId, pathSuffixes):
+                    guard let path = http.request.url?.path else {
+                        http.respond(status: 400)
+                        return
+                    }
+
+                    let collection = isDirectory ? "<d:collection/>" : ""
+                    let items = pathSuffixes.map { suffix in
+                        """
+                        <d:response><d:href>\(path)\(suffix)</d:href><d:propstat>
+                          <d:prop><oc:id>\(ocId)</oc:id><d:resourcetype>\(collection)</d:resourcetype></d:prop>
+                          <d:status>HTTP/1.1 200 OK</d:status>
+                        </d:propstat></d:response>
+                        """
+                    }.joined()
+                    let listing = """
+                    <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">\(items)</d:multistatus>
+                    """
+                    http.respond(status: 207, headers: ["Content-Type": "application/xml"], body: Data(listing.utf8))
+            }
+        }
+    }
+
+    private func assertMove(
+        statusCode: Int = 412,
+        sourceIsDirectory: Bool = false,
+        hasCachedDestination: Bool = false,
+        destinationLookup: MoveLookupResponse? = nil,
+        sourceLookup: MoveLookupResponse? = nil,
+        cachedSourceNameDuringLookup: String? = nil,
+        cancelProgressDuringSourceLookup: Bool = false,
+        expected: ExpectedMoveOutcome
+    ) async throws {
+        let host = UUID().uuidString.lowercased() + ".example.invalid"
+        let account = Account(
+            user: "login",
+            id: "user-id",
+            serverUrl: "https://" + host,
+            password: "test"
+        )
+        let manager = DatabaseTestSuites.makeManager(account: account)
+        let sourceName = sourceIsDirectory ? "source" : "source.txt"
+        let destinationName = sourceIsDirectory ? "renamed" : "renamed.txt"
+        var sourceMetadata = DatabaseTestSuites.makeFile(ocId: "source-id", fileName: sourceName, account: account)
+        sourceMetadata.directory = sourceIsDirectory
+        sourceMetadata.keepDownloaded = true
+        sourceMetadata.lockToken = "stale-lock-token"
+        manager.addItemMetadata(sourceMetadata)
+        let concurrentMetadata = cachedSourceNameDuringLookup.map { fileName in
+            var metadata = sourceMetadata
+            metadata.fileName = fileName
+            metadata.fileNameView = fileName
+            metadata.lockToken = "newer-lock-token"
+            return metadata
+        }
+
+        let sourcePath = sourceMetadata.remotePath()
+        let sourceURL = try XCTUnwrap(URL(string: sourcePath))
+        let destinationPath = account.davFilesUrl + "/" + destinationName
+        let destinationURL = try XCTUnwrap(URL(string: destinationPath))
+        let capabilitiesURL = try XCTUnwrap(URL(string: account.serverUrl + "/ocs/v1.php/cloud/capabilities"))
+        let capabilities = Data(#"{"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK"},"data":{"version":{"string":"32.0.5","minor":0,"micro":5,"major":32},"capabilities":{}}}}"#.utf8)
+        let sourceChildId = "source-child"
+        let cachedDestinationId = "cached-destination-id"
+        let cachedDestinationChildId = "cached-destination-child"
+        if sourceIsDirectory {
+            manager.addItemMetadata(DatabaseTestSuites.makeFile(
+                ocId: sourceChildId,
+                fileName: "child.txt",
+                serverUrl: sourcePath,
+                account: account
+            ))
+        }
+        if hasCachedDestination {
+            var cachedMetadata = DatabaseTestSuites.makeFile(
+                ocId: cachedDestinationId,
+                fileName: destinationName,
+                account: account
+            )
+            cachedMetadata.directory = sourceIsDirectory
+            manager.addItemMetadata(cachedMetadata)
+
+            let storedDestination = try XCTUnwrap(
+                manager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: destinationPath)
+            )
+            XCTAssertEqual(storedDestination.ocId, cachedMetadata.ocId)
+
+            if sourceIsDirectory {
+                manager.addItemMetadata(DatabaseTestSuites.makeFile(
+                    ocId: cachedDestinationChildId,
+                    fileName: "child.txt",
+                    serverUrl: destinationPath,
+                    account: account
+                ))
+            }
+        }
+
+        let progress = Progress()
+        let requests = OSAllocatedUnfairLock(initialState: [URLRequest]())
+        MockHTTPURLProtocol.setHandlers(
+            forHost: host,
+            start: { http in
+                if http.request.httpMethod == "GET", http.request.url == capabilitiesURL {
+                    http.respond(status: 200, headers: ["Content-Type": "application/json"], body: capabilities)
+                    return
+                }
+
+                requests.withLock { $0.append(http.request) }
+                switch http.request.httpMethod {
+                    case "MOVE":
+                        http.respond(status: statusCode)
+                    case "PROPFIND":
+                        if http.request.url == destinationURL, let destinationLookup {
+                            destinationLookup.respond(to: http, isDirectory: sourceIsDirectory)
+                        } else if http.request.url == sourceURL, let sourceLookup {
+                            if let concurrentMetadata {
+                                manager.addItemMetadata(concurrentMetadata)
+                            }
+                            if cancelProgressDuringSourceLookup {
+                                progress.cancel()
+                            }
+                            sourceLookup.respond(to: http, isDirectory: sourceIsDirectory)
+                        } else {
+                            http.respond(status: 405)
+                        }
+                    default:
+                        http.respond(status: 405)
+                }
+            },
+            stop: { _ in }
+        )
+        defer { MockHTTPURLProtocol.removeHandlers(forHost: host) }
+
+        let remote = NextcloudKit()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockHTTPURLProtocol.self]
+        let session = NKSession(
+            nkCommonInstance: remote.nkCommonInstance,
+            urlBase: account.serverUrl,
+            user: account.username,
+            userId: account.id,
+            password: account.password,
+            account: account.ncKitAccount,
+            userAgent: "FileProvider-test",
+            groupIdentifier: "",
+            httpMaximumConnectionsPerHost: 1,
+            httpMaximumConnectionsPerHostInDownload: 1,
+            httpMaximumConnectionsPerHostInUpload: 1,
+            sessionDataOverride: Alamofire.Session(configuration: configuration)
+        )
+        remote.nkCommonInstance.nksessions = SynchronizedNKSessionArray([session])
+        let item = Item(
+            metadata: sourceMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: manager
+        )
+
+        let (moved, error) = await item.move(
+            newFileName: destinationName,
+            newParentItemIdentifier: .rootContainer,
+            newParentItemRemotePath: account.davFilesUrl,
+            progress: progress,
+            dbManager: manager
+        )
+
+        let sentRequests = requests.withLock { $0 }
+        let lookedUpURLs = [destinationLookup == nil ? nil : destinationURL, sourceLookup == nil ? nil : sourceURL]
+            .compactMap(\.self)
+        let moveRequest = try XCTUnwrap(sentRequests.first)
+        XCTAssertEqual(moveRequest.httpMethod, "MOVE")
+        XCTAssertEqual(moveRequest.url, sourceURL)
+        XCTAssertEqual(moveRequest.value(forHTTPHeaderField: "Destination"), destinationPath)
+        XCTAssertEqual(moveRequest.value(forHTTPHeaderField: "Overwrite"), "F")
+        XCTAssertNil(moveRequest.value(forHTTPHeaderField: "If-Match"))
+        let lookupRequests = sentRequests.dropFirst()
+        XCTAssertEqual(lookupRequests.map(\.url), lookedUpURLs)
+        for request in lookupRequests {
+            XCTAssertEqual(request.httpMethod, "PROPFIND")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Depth"), "0")
+        }
+
+        let movedSuccessfully = expected == .success
+        let latestSourcePath = concurrentMetadata?.remotePath() ?? sourcePath
+        let expectedPath = movedSuccessfully ? destinationPath : latestSourcePath
+        let storedSource = try XCTUnwrap(manager.itemMetadata(ocId: sourceMetadata.ocId))
+        let expectedLockToken = concurrentMetadata?.lockToken ?? (movedSuccessfully ? nil : sourceMetadata.lockToken)
+        XCTAssertEqual(storedSource.remotePath(), expectedPath)
+        XCTAssertEqual(storedSource.lockToken, expectedLockToken)
+        XCTAssertTrue(storedSource.keepDownloaded)
+        if sourceIsDirectory {
+            XCTAssertEqual(manager.itemMetadata(ocId: sourceChildId)?.serverUrl, expectedPath)
+        }
+        if hasCachedDestination {
+            let cachedDestination = try XCTUnwrap(manager.itemMetadata(ocId: cachedDestinationId))
+            XCTAssertEqual(cachedDestination.deleted, movedSuccessfully)
+            let cachedDestinationPath = cachedDestination.remotePath()
+            if movedSuccessfully {
+                XCTAssertNotEqual(cachedDestinationPath, destinationPath)
+            } else {
+                XCTAssertEqual(cachedDestinationPath, destinationPath)
+            }
+            if sourceIsDirectory {
+                XCTAssertEqual(manager.itemMetadata(ocId: cachedDestinationChildId)?.serverUrl, cachedDestinationPath)
+            }
+        }
+
+        switch expected {
+            case .success:
+                XCTAssertNil(error)
+                let moved = try XCTUnwrap(moved)
+                XCTAssertEqual(moved.itemIdentifier, item.itemIdentifier)
+                XCTAssertEqual(moved.filename, destinationName)
+            case let .failure(code):
+                XCTAssertNil(moved)
+                XCTAssertEqual((error as? NSFileProviderError)?.code, code)
+                if code == .filenameCollision {
+                    let collision = try XCTUnwrap(error as NSError?)
+                    XCTAssertFalse(collision.userInfo.values.contains { $0 is any NSFileProviderItem })
+                }
+            case .cancelled:
+                XCTAssertNil(moved)
+                XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
+        }
     }
 
     /// Verify the framework callback sequence caused by excluding a remotely synced bundle.
@@ -1997,6 +2694,50 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testMoveFolderToTrashReportsFailedChildListing() async {
+        expectLoggedErrors()
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let remoteFolder = MockRemoteItem(
+            identifier: "folder",
+            name: "folder",
+            remotePath: Self.account.davFilesUrl + "/folder",
+            directory: true,
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        rootItem.children = [remoteFolder]
+        remoteFolder.parent = rootItem
+        remoteInterface.enumerateErrorBySuffix["folder (trashed)"] = NKError(error: URLError(.notConnectedToInternet))
+
+        let folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(folderMetadata)
+
+        let folderItem = Item(
+            metadata: folderMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        let trashFolderItem = Item(
+            metadata: folderMetadata,
+            parentItemIdentifier: .trashContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+
+        let (_, error) = await folderItem.modify(
+            itemTarget: trashFolderItem,
+            changedFields: [.parentItemIdentifier],
+            contents: nil,
+            dbManager: Self.dbManager
+        )
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
+    }
+
     func testMoveFolderToTrashWithRename() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let remoteFolder = MockRemoteItem(
@@ -2090,6 +2831,76 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             trashChildItemMetadata?.trashbinOriginalLocation,
             (renamedFolderMetadata.serverUrl + "/" + renamedFolderMetadata.fileName + "/" + itemMetadata.fileName)
                 .replacingOccurrences(of: Self.account.davFilesUrl + "/", with: "")
+        )
+    }
+
+    func testMoveFolderToTrashMovesUnmatchedChildrenBelowTrashedFolder() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let remoteFolder = MockRemoteItem(
+            identifier: "folder",
+            name: "folder",
+            remotePath: Self.account.davFilesUrl + "/folder",
+            directory: true,
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        let remoteItem = MockRemoteItem(
+            identifier: "item",
+            name: "item.txt",
+            remotePath: remoteFolder.remotePath + "/item.txt",
+            data: "Hello, World!".data(using: .utf8),
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        rootItem.children = [remoteFolder]
+        remoteFolder.parent = rootItem
+        remoteFolder.children = [remoteItem]
+        remoteItem.parent = remoteFolder
+
+        let folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(folderMetadata)
+
+        var itemMetadata = remoteItem.toItemMetadata(account: Self.account)
+        itemMetadata.fileId = ""
+        Self.dbManager.addItemMetadata(itemMetadata)
+
+        let folderItem = Item(
+            metadata: folderMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        let trashFolderItem = Item(
+            metadata: folderMetadata,
+            parentItemIdentifier: .trashContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+
+        let (trashedFolderItemMaybe, error) = await folderItem.modify(
+            itemTarget: trashFolderItem,
+            changedFields: [.parentItemIdentifier],
+            contents: nil,
+            dbManager: Self.dbManager
+        )
+        XCTAssertNil(error)
+        let trashedFolderItem = try XCTUnwrap(trashedFolderItemMaybe)
+        XCTAssertNotEqual(trashedFolderItem.metadata.fileName, folderMetadata.fileName)
+
+        let trashChildItemMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId))
+        XCTAssertEqual(
+            trashChildItemMetadata.serverUrl,
+            trashedFolderItem.metadata.serverUrl + "/" + trashedFolderItem.metadata.fileName
+        )
+        XCTAssertEqual(
+            Self.dbManager.parentItemIdentifierFromMetadata(trashChildItemMetadata)?.rawValue,
+            folderMetadata.ocId
         )
     }
 
@@ -2422,7 +3233,47 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(modifiedItem.documentSize?.intValue, newContents.count)
 
         XCTAssertEqual(remoteItem.data, newContents)
+        XCTAssertEqual(remoteInterface.lastChunkedUploadOverwrite, true)
         XCTAssertNil(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.chunkUploadId)
+    }
+
+    func testGuardedChunkedModifyKeepsTheDestinationETagAndLock() async throws {
+        let account = Self.account
+        let dbManager = Self.dbManager
+        let remote = MockRemoteInterface(account: account, rootItem: rootItem)
+        let lockToken = "existing-lock"
+        var metadata = remoteItem.toItemMetadata(account: account)
+        metadata.lockToken = lockToken
+        metadata.session = UploadRecovery.conflict(needsRefresh: false).makeSessionIdentifier()
+        dbManager.addItemMetadata(metadata)
+        let item = Item(
+            metadata: metadata,
+            parentItemIdentifier: .rootContainer,
+            account: account,
+            remoteInterface: remote,
+            dbManager: dbManager
+        )
+
+        let contents = Data("Edit after conflict refresh".utf8)
+        let contentsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try contents.write(to: contentsURL)
+        defer { try? FileManager.default.removeItem(at: contentsURL) }
+        let (reported, error) = await item.modify(
+            itemTarget: item,
+            baseVersion: item.itemVersion,
+            changedFields: [.contents],
+            contents: contentsURL,
+            forcedChunkSize: 8,
+            dbManager: dbManager
+        )
+
+        XCTAssertNil(error)
+        XCTAssertEqual(reported?.itemIdentifier, item.itemIdentifier)
+        XCTAssertEqual(remote.chunkUploadOperationCount, 1)
+        XCTAssertEqual(remote.lastChunkedUploadDestinationEtag, metadata.etag)
+        XCTAssertEqual(remote.lastUploadIfMatchHeader, "\"\(metadata.etag)\"")
+        XCTAssertEqual(remote.lastUploadIfHeader, "<\(metadata.remotePath())> (<opaquelocktoken:\(lockToken)>)")
+        XCTAssertEqual(remoteItem.data, contents)
     }
 
     func testSuccessfulChunkedModifyPreservesChunkUploadIdentifierWhenCleanupFails() async throws {
