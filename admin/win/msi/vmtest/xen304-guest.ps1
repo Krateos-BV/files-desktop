@@ -153,7 +153,7 @@ try {
                 Check 'publisher is XeniaCloud' ($arp[0].Publisher -eq 'XeniaCloud') "$($arp[0].Publisher)"
                 Check 'version reported' ([bool]$arp[0].DisplayVersion) "$($arp[0].DisplayVersion)"
             }
-            foreach ($f in 'xenia-files.exe', 'xenia-filescmd.exe', 'NCContextMenu.dll', 'NCOverlays.dll', 'Qt6Core.dll') {
+            foreach ($f in 'xenia-files.exe', 'xenia-filescmd.exe', 'NCContextMenu.dll', 'NCOverlays.dll', 'Qt6Core.dll', 'sync-exclude.lst') {
                 Check "file $f" (Test-Path (Join-Path $InstallDir $f)) $InstallDir
             }
             $sc = Find-Shortcuts
