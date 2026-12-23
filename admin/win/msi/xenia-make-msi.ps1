@@ -73,7 +73,13 @@ if (Test-Path "$archive\i18n") {
     Copy-Item "$archive\i18n\*" "$stage\i18n" -Recurse -Force
 }
 
-foreach ($f in @($appExe, $appIcon, 'NCContextMenu.dll', 'NCOverlays.dll')) {
+# XEN-579: the client reads its default ignore list from next to the executable
+# (ConfigFile::excludeFileFromSystem). CMake installs it to <prefix>\config\<name>,
+# which this staging does not harvest, so copy it from the source tree, as
+# upstream's single-build-installer-collect.bat does for its installer.
+Copy-Item (Join-Path $PSScriptRoot '..\..\..\sync-exclude.lst') $stage
+
+foreach ($f in @($appExe, $appIcon, 'NCContextMenu.dll', 'NCOverlays.dll', 'sync-exclude.lst')) {
     if (-not (Test-Path (Join-Path $stage $f))) { throw "Staged install dir is missing $f" }
 }
 
@@ -226,7 +232,7 @@ $expectedUpgrade = "{$($Matches[1].ToUpper())}"
 $problems = @()
 if ($props['UpgradeCode'] -ne $expectedUpgrade) { $problems += "UpgradeCode $($props['UpgradeCode']) is not $expectedUpgrade" }
 if ($props['UpgradeCode'] -eq '{FD2FCCA9-BB8F-4485-8F70-A0621B84A7F4}') { $problems += 'UpgradeCode is upstream Nextcloud''s' }
-foreach ($f in @($appExe, 'NCContextMenu.dll', 'NCOverlays.dll', 'Qt6Core.dll')) {
+foreach ($f in @($appExe, 'NCContextMenu.dll', 'NCOverlays.dll', 'Qt6Core.dll', 'sync-exclude.lst')) {
     if ($fileNames -notcontains $f) { $problems += "File table lacks $f" }
 }
 $shellExtGuids = @([regex]::Matches($cmake, 'WIN_SHELLEXT_[A-Z_]+\s+"(\{[0-9A-Fa-f-]+\})"') | ForEach-Object { $_.Groups[1].Value.ToUpper() })
