@@ -1,72 +1,244 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<svg
-   xmlns:dc="http://purl.org/dc/elements/1.1/"
-   xmlns:cc="http://creativecommons.org/ns#"
-   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-   xmlns:svg="http://www.w3.org/2000/svg"
-   xmlns="http://www.w3.org/2000/svg"
-   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Krateos B.V.
+  - SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="493" height="58" viewBox="0 0 493 58"><rect width="493" height="58" fill="#ffffff"/><svg x="443" y="8" width="42" height="42" viewBox="220.6849 11.4388 480 480"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-   version="1.1"
-   id="Layer_1"
-   x="0px"
-   y="0px"
-   viewBox="0 0 462.18754 54.374996"
-   enable-background="new 0 0 196.6 72"
-   xml:space="preserve"
-   inkscape:version="1.0 (4035a4f, 2020-05-01)"
-   sodipodi:docname="banner.svg"
-   width="493"
-   height="58"
-   inkscape:export-filename="/Users/misch/nextcloud/_icon/_msi/banner.png"
-   inkscape:export-xdpi="96"
-   inkscape:export-ydpi="96"><metadata
-     id="metadata20"><rdf:RDF><cc:Work
-         rdf:about=""><dc:format>image/svg+xml</dc:format><dc:type
-           rdf:resource="http://purl.org/dc/dcmitype/StillImage" /><dc:title /></cc:Work></rdf:RDF></metadata><defs
-     id="defs18"><clipPath
-       clipPathUnits="userSpaceOnUse"
-       id="clipPath8812"><circle
-         id="circle8814"
-         cx="95.669289"
-         cy="95.669296"
-         r="79.724197"
-         style="fill:#00080d;fill-opacity:1;stroke-width:1" /></clipPath></defs><sodipodi:namedview
-     pagecolor="#ffffff"
-     bordercolor="#666666"
-     borderopacity="1"
-     objecttolerance="10"
-     gridtolerance="10"
-     guidetolerance="10"
-     inkscape:pageopacity="1"
-     inkscape:pageshadow="2"
-     inkscape:window-width="1440"
-     inkscape:window-height="812"
-     id="namedview16"
-     showgrid="false"
-     inkscape:zoom="1.3964178"
-     inkscape:cx="264.97589"
-     inkscape:cy="100.72146"
-     inkscape:current-layer="Layer_1"
-     fit-margin-top="10"
-     fit-margin-left="10"
-     fit-margin-right="10"
-     fit-margin-bottom="10"
-     inkscape:window-x="0"
-     inkscape:window-y="23"
-     inkscape:window-maximized="1"
-     units="px"
-     inkscape:snap-bbox="true"
-     inkscape:bbox-paths="true"
-     inkscape:bbox-nodes="true"
-     inkscape:snap-bbox-edge-midpoints="true"
-     inkscape:snap-bbox-midpoints="true"
-     inkscape:snap-page="true"
-     inkscape:document-rotation="0" /><path
-     inkscape:connector-curvature="0"
-     id="path1052"
-     d="m 411.83858,10.876373 c -7.55537,0 -13.95917,5.122046 -15.94393,12.061838 -1.72495,-3.680971 -5.463,-6.259801 -9.76856,-6.259801 -5.92119,0 -10.78856,4.867369 -10.78856,10.78855 0,5.921172 4.86737,10.790763 10.78856,10.790763 4.30556,0 8.04361,-2.580407 9.76856,-6.262024 1.98476,6.94032 8.38856,12.064068 15.94393,12.064068 7.49951,0 13.87065,-5.046471 15.90617,-11.908511 1.75682,3.598038 5.4486,6.106467 9.69302,6.106467 5.92118,0 10.79076,-4.869591 10.79076,-10.790763 0,-5.921181 -4.86958,-10.78855 -10.79076,-10.78855 -4.24442,0 -7.9362,2.506858 -9.69302,6.10425 -2.03552,-6.861503 -8.40666,-11.906287 -15.90617,-11.906287 z m 0,6.333131 c 5.70346,0 10.25968,4.554019 10.25968,10.257456 0,5.703427 -4.55622,10.259672 -10.25968,10.259672 -5.70341,0 -10.25743,-4.556245 -10.25743,-10.259672 0,-5.703437 4.55402,-10.257454 10.25743,-10.257456 z m -25.71249,5.802039 c 2.4988,0 4.45763,1.9566 4.45763,4.455417 0,2.498807 -1.95883,4.457631 -4.45763,4.457631 -2.49882,0 -4.45544,-1.958824 -4.45544,-4.457631 0,-2.498817 1.95662,-4.455417 4.45544,-4.455417 z m 51.31168,0 c 2.49883,0 4.45764,1.9566 4.45764,4.455417 0,2.498807 -1.95883,4.457631 -4.45764,4.457631 -2.49879,0 -4.45541,-1.958824 -4.45541,-4.457631 0,-2.498817 1.95662,-4.455417 4.45541,-4.455417 z"
-     style="color:#000000;font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:medium;line-height:normal;font-family:sans-serif;text-indent:0;text-align:start;text-decoration:none;text-decoration-line:none;text-decoration-style:solid;text-decoration-color:#000000;letter-spacing:normal;word-spacing:normal;text-transform:none;writing-mode:lr-tb;direction:ltr;baseline-shift:baseline;text-anchor:start;white-space:normal;clip-rule:nonzero;display:inline;overflow:visible;visibility:visible;opacity:1;isolation:auto;mix-blend-mode:normal;color-interpolation:sRGB;color-interpolation-filters:linearRGB;solid-color:#000000;solid-opacity:1;fill:#0082c9;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:3.56218;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;color-rendering:auto;image-rendering:auto;shape-rendering:auto;text-rendering:auto;enable-background:accumulate"
-     inkscape:export-filename="Nextcloud Hub logo variants.png"
-     inkscape:export-xdpi="300"
-     inkscape:export-ydpi="300" /></svg>
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg" xmlns:c2pa="http://c2pa.org/manifest">
+  <defs
+     id="defs12">
+    <filter
+       id="dropShadow"
+       x="-50%"
+       y="-50%"
+       width="200%"
+       height="200%">
+      <feGaussianBlur
+         in="SourceAlpha"
+         stdDeviation="14"
+         result="blur" />
+      <feOffset
+         in="blur"
+         dx="0"
+         dy="10"
+         result="offsetBlur" />
+      <feFlood
+         flood-color="#000814"
+         flood-opacity="0.45"
+         result="flood" />
+      <feComposite
+         in="flood"
+         in2="offsetBlur"
+         operator="in"
+         result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <linearGradient
+       id="bgGrad"
+       x1="174.4"
+       y1="16"
+       x2="337.6"
+       y2="496"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#001233"
+         id="stop1" />
+      <stop
+         offset="0.55"
+         stop-color="#002266"
+         id="stop2" />
+      <stop
+         offset="1"
+         stop-color="#003399"
+         id="stop3" />
+    </linearGradient>
+    <clipPath
+       id="squircleClip">
+      <rect
+         x="16"
+         y="16"
+         width="480"
+         height="480"
+         rx="130"
+         ry="130"
+         id="rect3" />
+    </clipPath>
+    <pattern
+       id="grid"
+       width="22"
+       height="22"
+       patternUnits="userSpaceOnUse">
+      <line
+         x1="22"
+         y1="0"
+         x2="22"
+         y2="22"
+         stroke="#ffffff"
+         stroke-width="0.6"
+         id="line3" />
+      <line
+         x1="0"
+         y1="22"
+         x2="22"
+         y2="22"
+         stroke="#ffffff"
+         stroke-width="0.6"
+         id="line4" />
+    </pattern>
+    <radialGradient
+       id="glowTR"
+       cx="440"
+       cy="60"
+       r="260"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#4D8DFF"
+         stop-opacity="0.45"
+         id="stop4" />
+      <stop
+         offset="0.7"
+         stop-color="#4D8DFF"
+         stop-opacity="0.10"
+         id="stop5" />
+      <stop
+         offset="1"
+         stop-color="#4D8DFF"
+         stop-opacity="0"
+         id="stop6" />
+    </radialGradient>
+    <radialGradient
+       id="glowBL"
+       cx="60"
+       cy="460"
+       r="220"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#4CAF50"
+         stop-opacity="0.22"
+         id="stop7" />
+      <stop
+         offset="0.7"
+         stop-color="#4CAF50"
+         stop-opacity="0.06"
+         id="stop8" />
+      <stop
+         offset="1"
+         stop-color="#4CAF50"
+         stop-opacity="0"
+         id="stop9" />
+    </radialGradient>
+    <filter
+       id="glyphShadow"
+       x="-50%"
+       y="-50%"
+       width="200%"
+       height="200%">
+      <feGaussianBlur
+         in="SourceAlpha"
+         stdDeviation="9"
+         result="blur" />
+      <feOffset
+         in="blur"
+         dx="0"
+         dy="6"
+         result="offsetBlur" />
+      <feFlood
+         flood-color="#00081E"
+         flood-opacity="0.35"
+         result="flood" />
+      <feComposite
+         in="flood"
+         in2="offsetBlur"
+         operator="in"
+         result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="glyphGrad"
+       cx="177.30906"
+       cy="183.20144"
+       r="194.24686"
+       gradientTransform="scale(1.1902381,0.84016805)"
+       fx="177.30906"
+       fy="183.20144"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#FFFFFF"
+         id="stop10" />
+      <stop
+         offset="0.55"
+         stop-color="#EAF1FC"
+         id="stop11" />
+      <stop
+         offset="1"
+         stop-color="#C7D6EC"
+         id="stop12" />
+    </radialGradient>
+  </defs>
+  <g
+     clip-path="url(#squircleClip)"
+     transform="matrix(0.9999999999999999, 0, 0, 0.9999999999999999, 204.68490600585935, -4.5612359046936035)"
+     id="g15">
+    <rect
+       x="16"
+       y="16"
+       width="480"
+       height="480"
+       fill="url(#grid)"
+       opacity="0.06"
+       id="rect13" />
+    <rect
+       x="16"
+       y="16"
+       width="480"
+       height="480"
+       fill="url(#glowTR)"
+       id="rect14" />
+    <rect
+       x="16"
+       y="16"
+       width="480"
+       height="480"
+       fill="url(#glowBL)"
+       id="rect15" />
+  </g>
+  <g
+     filter="url(#dropShadow)"
+     transform="translate(204.6849,-4.5611991)"
+     id="object-2">
+    <rect
+       x="16"
+       y="16"
+       width="480"
+       height="480"
+       rx="130"
+       ry="130"
+       fill="url(#bgGrad)"
+       id="rect12"
+       style="fill:url(#bgGrad)" />
+  </g>
+  <g
+     filter="url(#glyphShadow)"
+     transform="matrix(1.041667,0,0,1.041667,184.97989,24.472849)"
+     id="object-0"
+    >
+    <path
+       d="m 188,296 c -36,0 -64,-28 -64,-62 0,-34 26,-61 60,-62 6,-40 38,-68 76,-68 38,0 70,28 76,68 34,1 60,28 60,62 0,34 -28,62 -64,62 z"
+       fill="url(#glyphGrad)"
+       style="fill:url(#glyphGrad)"
+       id="path15" />
+  </g>
+</svg></svg>

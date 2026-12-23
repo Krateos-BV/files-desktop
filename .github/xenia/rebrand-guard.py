@@ -24,6 +24,7 @@ Standard library only, so it runs on any runner without a setup step.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import re
 import subprocess
@@ -88,6 +89,20 @@ class Repo:
             text = None
         self._cache[path] = text
         return text
+
+    def digest(self, path: str) -> str | None:
+        """SHA-256 of a tracked file's bytes, or None if missing or unreadable."""
+        if not self.exists(path):
+            return None
+        if path in self.overlay:
+            data = self.overlay[path].encode("utf-8")
+        else:
+            try:
+                with open(os.path.join(self.root, path), "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                return None
+        return hashlib.sha256(data).hexdigest()
 
 
 @dataclass
@@ -610,8 +625,26 @@ def check_signup_fallback(repo: Repo, res: Result) -> None:
                  path)
 
 
+# --------------------------------------------------------------------------
+# Rule: the Windows installer artwork stays Xenia (XEN-578). Bitmaps cannot be
+# searched for upstream strings, so each one is pinned by content.
+# --------------------------------------------------------------------------
+INSTALLER_ART = {
+    "admin/win/msi/gui/banner.bmp": "423e117414ea7cf8472519c7debf37fb9ca8d3f3e69e741f86441b771c381844",
+    "admin/win/msi/gui/dialog.bmp": "ca2d5e6e9b81916fb03468bf92d56b983d5992592d4534a070ecf246f03337ea",
+}
+
+
+def check_installer_art(repo: Repo, res: Result) -> None:
+    for path, expected in INSTALLER_ART.items():
+        if repo.digest(path) != expected:
+            res.fail("installer-art",
+                     "the Windows installer bitmap is missing or is not the pinned Xenia artwork "
+                     "(XEN-578). If Xenia changed it on purpose, update INSTALLER_ART", path)
+
+
 CHECKS = [check_cmake, check_bundle_ids, check_counts, check_calver,
-          check_runner_label, check_signup_fallback]
+          check_runner_label, check_signup_fallback, check_installer_art]
 
 
 def run(repo: Repo) -> Result:
@@ -746,6 +779,10 @@ def self_test(root: str) -> int:
                            r"\1- 'v*'")),
         ("tracked non-CalVer release version", "calver",
          lambda: {RELEASE_VERSION_FILE: "35.0.50\n"}),
+        ("installer banner replaced", "installer-art",
+         lambda: {"admin/win/msi/gui/banner.bmp": "upstream artwork"}),
+        ("installer side panel replaced", "installer-art",
+         lambda: {"admin/win/msi/gui/dialog.bmp": "upstream artwork"}),
     ]
     for label, cond, step_cond in UNGUARDED_WORKFLOW_CASES:
         wf = workflow("selftest-plant", cond, step_cond)
