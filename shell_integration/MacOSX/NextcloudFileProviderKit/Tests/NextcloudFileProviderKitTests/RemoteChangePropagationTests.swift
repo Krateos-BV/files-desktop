@@ -219,6 +219,8 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
             log: FileProviderLogMock()
         )
         let item = try XCTUnwrap(storedItem)
+        // The mock reports a missing path as a URL error, a server answers 404.
+        remoteInterface.downloadError = NKError(statusCode: 404, fallbackDescription: "Not Found")
         let (url, _, error) = await item.fetchContents(dbManager: Self.dbManager)
 
         XCTAssertNil(url)
