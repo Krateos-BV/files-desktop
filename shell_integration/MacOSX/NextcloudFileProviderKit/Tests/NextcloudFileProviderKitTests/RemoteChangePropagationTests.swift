@@ -143,6 +143,93 @@ final class RemoteChangePropagationTests: NextcloudFileProviderKitTestCase {
         Set(observer.changedItems.map(\.itemIdentifier.rawValue))
     }
 
+    // MARK: - A file renamed on the server while the domain only has its placeholder
+
+    /// Give `item` a new name on the mock server, keeping its identifier, and change the ETag of every folder above it.
+    private func renameOnServer(_ item: MockRemoteItem, to name: String) throws {
+        let parent = try XCTUnwrap(item.parent)
+        item.name = name
+        item.remotePath = parent.remotePath + "/" + name
+        item.versionIdentifier += "-renamed"
+        var ancestor: MockRemoteItem? = parent
+
+        while let folder = ancestor {
+            folder.versionIdentifier += "-changed"
+            ancestor = folder.parent
+        }
+    }
+
+    private func assertRenameReported(
+        _ observer: MockChangeObserver, of file: MockRemoteItem, to name: String
+    ) {
+        XCTAssertNil(observer.error)
+        XCTAssertEqual(
+            observer.changedItems.first { $0.itemIdentifier.rawValue == file.identifier }?.filename,
+            name,
+            "The placeholder must be reported under its new name."
+        )
+        XCTAssertFalse(observer.deletedItemIdentifiers.map(\.rawValue).contains(file.identifier))
+    }
+
+    func testRenamedPlaceholderInAVisitedFolderIsReported() async throws {
+        let folder = makeFolder(name: "folder", parent: rootItem, etag: "folder-v1")
+        let file = makeFile(name: "note.txt", parent: folder, etag: "note-v1")
+        seed(rootItem, visitedDirectory: true)
+        seed(folder, visitedDirectory: true)
+        seed(file)
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        _ = try await runWorkingSetChanges(remoteInterface)
+
+        try renameOnServer(file, to: "note.md")
+        let observer = try await runWorkingSetChanges(remoteInterface)
+
+        assertRenameReported(observer, of: file, to: "note.md")
+    }
+
+    func testRenamedPlaceholderInTheRootIsReported() async throws {
+        let file = makeFile(name: "note.txt", parent: rootItem, etag: "note-v1")
+        seed(rootItem, visitedDirectory: true)
+        seed(file)
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        _ = try await runWorkingSetChanges(remoteInterface)
+
+        try renameOnServer(file, to: "note.md")
+        let observer = try await runWorkingSetChanges(remoteInterface)
+
+        assertRenameReported(observer, of: file, to: "note.md")
+    }
+
+    /// A fetch of the old name fails with "no such item" and leaves the row, so the next scan still has to report the rename.
+    func testFetchingARenamedPlaceholderDoesNotLoseTheRename() async throws {
+        expectLoggedErrors()
+        let folder = makeFolder(name: "folder", parent: rootItem, etag: "folder-v1")
+        let file = makeFile(name: "note.txt", parent: folder, etag: "note-v1")
+        seed(rootItem, visitedDirectory: true)
+        seed(folder, visitedDirectory: true)
+        seed(file)
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        _ = try await runWorkingSetChanges(remoteInterface)
+        try renameOnServer(file, to: "note.md")
+
+        let storedItem = await Item.storedItem(
+            identifier: .init(file.identifier),
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let item = try XCTUnwrap(storedItem)
+        let (url, _, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(url)
+        XCTAssertEqual((error as? NSError)?.domain, NSFileProviderErrorDomain)
+        XCTAssertEqual((error as? NSError)?.code, NSFileProviderError.noSuchItem.rawValue)
+
+        let observer = try await runWorkingSetChanges(remoteInterface)
+
+        assertRenameReported(observer, of: file, to: "note.md")
+    }
+
     // MARK: - Tests
 
     /// Baseline (sanity): a downloaded (materialized) file that changed on the server is reported.
