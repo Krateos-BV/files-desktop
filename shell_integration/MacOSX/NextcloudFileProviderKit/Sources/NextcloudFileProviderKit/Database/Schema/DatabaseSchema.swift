@@ -131,23 +131,7 @@ enum DatabaseSchema {
                 ] {
                     table.column(name, .text).notNull().defaults(to: "[]")
                 }
-
-                // Outside ``ItemMetadataRecord``: the revision of the row's current state, and the revision of the state last handed to the system; `NULL` means none.
-                table.column("revision", .integer).notNull().defaults(to: 1)
-                table.column("reportedRevision", .integer)
-
-                // Outside ``ItemMetadataRecord``: the remote state (etag and permissions) at which the working-set scan last reconciled everything materialized below a directory; `NULL` means never.
-                table.column("scannedRemoteState", .text)
             }
-
-            // Every write of a record column is a new revision, whether it goes through the upsert or a partial update.
-            try db.execute(sql: """
-            CREATE TRIGGER itemMetadata_revision
-            AFTER UPDATE OF \(ItemMetadataRecord.Columns.allCases.map(\.rawValue).joined(separator: ", ")) ON \(ItemMetadataRecord.databaseTableName)
-            BEGIN
-                UPDATE \(ItemMetadataRecord.databaseTableName) SET revision = OLD.revision + 1 WHERE ocId = NEW.ocId;
-            END
-            """)
 
             // Serves the location lookup (both columns) and the directory lookups (leading column, equality and range).
             try db.create(
@@ -204,7 +188,6 @@ enum DatabaseSchema {
                 table.column("sequence", .integer).notNull()
                 table.column("metadataData", .blob).notNull()
                 table.column("deleted", .boolean).notNull().defaults(to: false)
-                table.column("revision", .integer)
                 table.primaryKey(["sessionId", "sequence"])
             }
 
@@ -212,8 +195,52 @@ enum DatabaseSchema {
                 table.primaryKey("id", .integer).check(sql: "id = 1")
                 table.column("identity", .text).notNull()
             }
+        }
 
-            try db.create(table: PendingCreateUploadRecord.databaseTableName) { table in
+        // Never edit a migration which shipped: a store that already applied it will not run it again (XEN-601). Add a new one and bump ``StoreVersion``.
+        //
+        // v26.12.23 shipped these objects inside `v1_initial`, so a store first created by that release has them already and each step checks first.
+        migrator.registerMigration("v2_reported_state") { db in
+            let itemTable = ItemMetadataRecord.databaseTableName
+            let itemColumns = try db.columns(in: itemTable).map(\.name)
+
+            // Outside ``ItemMetadataRecord``: the revision of the row's current state, and the revision of the state last handed to the system; `NULL` means none.
+            if !itemColumns.contains("revision") {
+                try db.alter(table: itemTable) { table in
+                    table.add(column: "revision", .integer).notNull().defaults(to: 1)
+                }
+            }
+            if !itemColumns.contains("reportedRevision") {
+                try db.alter(table: itemTable) { table in
+                    table.add(column: "reportedRevision", .integer)
+                }
+            }
+            // Outside ``ItemMetadataRecord``: the remote state (etag and permissions) at which the working-set scan last reconciled everything materialized below a directory; `NULL` means never.
+            if !itemColumns.contains("scannedRemoteState") {
+                try db.alter(table: itemTable) { table in
+                    table.add(column: "scannedRemoteState", .text)
+                }
+            }
+
+            // Every write of a record column is a new revision, whether it goes through the upsert or a partial update.
+            if try !db.triggerExists("itemMetadata_revision") {
+                try db.execute(sql: """
+                CREATE TRIGGER itemMetadata_revision
+                AFTER UPDATE OF \(ItemMetadataRecord.Columns.allCases.map(\.rawValue).joined(separator: ", ")) ON \(ItemMetadataRecord.databaseTableName)
+                BEGIN
+                    UPDATE \(ItemMetadataRecord.databaseTableName) SET revision = OLD.revision + 1 WHERE ocId = NEW.ocId;
+                END
+                """)
+            }
+
+            let deliveryTable = ChangeDeliveryItemRecord.databaseTableName
+            if try !db.columns(in: deliveryTable).contains(where: { $0.name == "revision" }) {
+                try db.alter(table: deliveryTable) { table in
+                    table.add(column: "revision", .integer)
+                }
+            }
+
+            try db.create(table: PendingCreateUploadRecord.databaseTableName, options: [.ifNotExists]) { table in
                 table.column("account", .text).notNull()
                 table.column("itemIdentifier", .text).notNull()
                 table.column("remotePath", .text).notNull()

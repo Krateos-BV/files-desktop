@@ -52,6 +52,36 @@ extension DatabaseTestSuites {
             #expect(digest == "2cf55c92d18f7285df7aeb46dcc9c88bc0e489469b8fe977ce4f0e4f9c5aa7a4", "Schema:\n\(schema)")
         }
 
+        /// XEN-601: a store which v26.11.19 created has only `v1_initial` applied and must gain what came later.
+        @Test(arguments: [false, true])
+        func upgradingAStoreAddsWhatCameAfterTheFirstMigration(alreadyComplete: Bool) throws {
+            let queue = try DatabaseQueue()
+            try DatabaseSchema.migrator.migrate(queue, upTo: "v1_initial")
+
+            if alreadyComplete {
+                // v26.12.23 shipped the later objects inside `v1_initial`: the next migration must accept them as they are.
+                try DatabaseSchema.migrator.migrate(queue)
+                try queue.write { db in
+                    try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v2_reported_state'")
+                }
+            } else {
+                try queue.read { db in
+                    #expect(try !db.columns(in: "itemMetadata").contains { $0.name == "scannedRemoteState" })
+                    #expect(try !db.tableExists(PendingCreateUploadRecord.databaseTableName))
+                }
+            }
+
+            try DatabaseSchema.migrator.migrate(queue)
+
+            try queue.read { db in
+                let columns = try db.columns(in: "itemMetadata").map(\.name)
+                #expect(columns.suffix(3) == ["revision", "reportedRevision", "scannedRemoteState"])
+                #expect(try db.columns(in: ChangeDeliveryItemRecord.databaseTableName).contains { $0.name == "revision" })
+                #expect(try db.triggerExists("itemMetadata_revision"))
+                #expect(try db.tableExists(PendingCreateUploadRecord.databaseTableName))
+            }
+        }
+
         @Test func reopeningAnExistingDatabaseKeepsItsRows() throws {
             let directory = try #require(manager.databaseURL).deletingLastPathComponent()
             let domain = try #require(manager.databaseURL).deletingPathExtension().lastPathComponent
