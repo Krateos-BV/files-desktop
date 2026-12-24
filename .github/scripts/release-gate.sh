@@ -20,6 +20,11 @@
 #       Prints the previous Xenia CalVer tag before <tag> (empty if none). When the
 #       published list is not empty, tags without a published release are skipped.
 #
+#   release-gate.sh published-tags
+#       Reads GitHub release objects (JSON, one after another) on stdin and prints
+#       the tags of the published stable ones. Drafts and prereleases are left out:
+#       a release marked prerelease is held back from users.
+#
 # Any failure exits non-zero and the release stays a draft.
 
 set -euo pipefail
@@ -73,7 +78,14 @@ notes_prev() {
 	return 0
 }
 
+published_tags() {
+	jq -r 'select(.draft == false and .prerelease == false) | .tag_name'
+}
+
 case "${1:-}" in
+	published-tags)
+		published_tags
+		;;
 	macos)
 		[ $# -eq 5 ] || die "usage: $0 macos <macos-sign> <stapled> <dmg-sha256> <release.json>"
 		gate_macos "$2" "$3" "$4" "$5"
@@ -83,6 +95,6 @@ case "${1:-}" in
 		notes_prev "$2" "${3:-.}" "${4:-}"
 		;;
 	*)
-		die "usage: $0 {macos ... | notes-prev ...}"
+		die "usage: $0 {macos ... | notes-prev ... | published-tags}"
 		;;
 esac
