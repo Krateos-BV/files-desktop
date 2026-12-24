@@ -66,8 +66,10 @@ extension DatabaseTestSuites {
                 }
             } else {
                 try queue.read { db in
-                    #expect(try !db.columns(in: "itemMetadata").contains { $0.name == "scannedRemoteState" })
-                    #expect(try !db.tableExists(PendingCreateUploadRecord.databaseTableName))
+                    let columns = try db.columns(in: "itemMetadata").map(\.name)
+                    let hasPendingTable = try db.tableExists(PendingCreateUploadRecord.databaseTableName)
+                    #expect(!columns.contains("scannedRemoteState"))
+                    #expect(!hasPendingTable)
                 }
             }
 
@@ -75,10 +77,13 @@ extension DatabaseTestSuites {
 
             try queue.read { db in
                 let columns = try db.columns(in: "itemMetadata").map(\.name)
+                let deliveryColumns = try db.columns(in: ChangeDeliveryItemRecord.databaseTableName).map(\.name)
+                let hasTrigger = try db.triggerExists("itemMetadata_revision")
+                let hasPendingTable = try db.tableExists(PendingCreateUploadRecord.databaseTableName)
                 #expect(columns.suffix(3) == ["revision", "reportedRevision", "scannedRemoteState"])
-                #expect(try db.columns(in: ChangeDeliveryItemRecord.databaseTableName).contains { $0.name == "revision" })
-                #expect(try db.triggerExists("itemMetadata_revision"))
-                #expect(try db.tableExists(PendingCreateUploadRecord.databaseTableName))
+                #expect(deliveryColumns.contains("revision"))
+                #expect(hasTrigger)
+                #expect(hasPendingTable)
             }
         }
 
