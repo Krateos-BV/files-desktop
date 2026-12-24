@@ -766,7 +766,7 @@ jobs:
           state() { if [ "$1" = "true" ]; then echo "$2"; else echo "**UNSIGNED**"; fi; }
           # Tags on one commit tie-break to the one that has a published release.
           gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate \
-            --jq '.[] | select(.draft == false) | .tag_name' > "${RUNNER_TEMP}/published-tags.txt"
+            --jq '.[]' | .github/scripts/release-gate.sh published-tags > "${RUNNER_TEMP}/published-tags.txt"
           PREV=$(.github/scripts/release-gate.sh notes-prev "${GITHUB_REF_NAME}" . "${RUNNER_TEMP}/published-tags.txt")
           echo "Previous release tag: ${PREV:-none}"
           {

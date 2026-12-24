@@ -96,6 +96,11 @@ n=$("$here/release-notes.sh" notices "" v26.12.3 "$r") && [ -z "$n" ] && { echo 
 # previous release, or its notices and changes drop out of the next notes.
 printf 'v26.12.2\n' > "$tmp/pub"
 [ "$("$G" notes-prev v26.12.4 "$r" "$tmp/pub")" = "v26.12.2" ] && { echo "PASS notes-prev skips an unpublished tag in between"; pass=$((pass+1)); } || { echo "FAIL notes-prev unpublished"; failn=$((failn+1)); }
+# XEN-550: a release marked prerelease is held back, so it is not the previous release.
+rel='{"tag_name":"v26.12.1","draft":false,"prerelease":false}
+{"tag_name":"v26.12.2","draft":false,"prerelease":true}
+{"tag_name":"v26.12.3","draft":true,"prerelease":false}'
+[ "$("$G" published-tags <<<"$rel")" = "v26.12.1" ] && { echo "PASS published-tags leaves out drafts and prereleases"; pass=$((pass+1)); } || { echo "FAIL published-tags"; failn=$((failn+1)); }
 
 echo "$pass passed, $failn failed"
 [ "$failn" -eq 0 ]
