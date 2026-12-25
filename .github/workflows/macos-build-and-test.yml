@@ -78,6 +78,15 @@ jobs:
             ${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}
           key: ${{ runner.os }}-${{ runner.environment }}-craft-${{ hashFiles(inputs.CRAFT_MASTER_CONFIG) }}
 
+      # Xenia (XEN-541): a restored craft-clone carries the local craft-core master from the
+      # day it was saved. nextcloud/craft rebases master, so once a day has passed Craft's
+      # self-update (fetch, checkout master, merge) hits conflicts. Without the local branch,
+      # checkout recreates it from origin/master. CraftMaster re-checks out CraftRevision first.
+      - name: Drop the cached craft-core master branch
+        if: steps.cache-craft-restore.outputs.cache-hit == 'true'
+        shell: bash
+        run: git -C "${GITHUB_WORKSPACE}/craft-clone" update-ref -d refs/heads/master
+
       # Xenia (XEN-499): the cache the setup job saved can be evicted before this job
       # starts. Rebuild Craft here instead of failing on a missing CraftMaster.py.
       # Keep these commands in step with the setup_craft job in macos-craft-ci.yml.
