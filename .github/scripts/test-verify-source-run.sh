@@ -109,6 +109,24 @@ mkrun "$RELN" $CI v26.12.1 push success $R
 check fail "release name on the CI workflow file"
 
 
+# download-artifact with a pattern that matches nothing still succeeds, so the two
+# candidate downloads are chosen by the kind of source run, not by each other's outcome.
+if python3 - "$root/.github/workflows/xenia-windows-smoke.yml" <<'PY'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1]))
+steps = {s.get('name'): s for s in wf['jobs']['smoke']['steps']}
+ci = steps['Download candidate (CI artifact)']
+rel = steps['Download candidate (release artifact)']
+bad = []
+if ci.get('if') != "env.CANDIDATE_TAG == ''": bad.append("CI download: if=%r" % ci.get('if'))
+if rel.get('if') != "env.CANDIDATE_TAG != ''": bad.append("release download: if=%r" % rel.get('if'))
+if ci.get('continue-on-error'): bad.append("CI download swallows its errors")
+if rel['with'].get('name') != 'release-windows': bad.append("release download does not name release-windows")
+if bad: sys.exit('; '.join(bad))
+PY
+then echo "PASS candidate download follows the kind of source run"; pass=$((pass+1))
+else echo "FAIL candidate download selection"; failn=$((failn+1)); fi
+
 # Syntax: every PowerShell step of the workflow, and the in-sandbox script embedded in
 # the "Write the in-sandbox test script" step, must parse (a typo there would only show
 # up on the Dell, inside a sandbox).

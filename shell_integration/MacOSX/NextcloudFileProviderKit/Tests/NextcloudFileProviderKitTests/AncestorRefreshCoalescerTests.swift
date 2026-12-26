@@ -29,6 +29,7 @@ private actor NudgeRecorder {
 
 private struct NudgeFailure: Error {}
 
+@Suite(.timeLimit(.minutes(5)))
 struct AncestorRefreshCoalescerTests {
     private static let containerA = NSFileProviderItemIdentifier("containerA")
     private static let containerB = NSFileProviderItemIdentifier("containerB")
@@ -41,18 +42,16 @@ struct AncestorRefreshCoalescerTests {
         Set(ocIds.map { NSFileProviderItemIdentifier(String($0.split(separator: "/")[0])) })
     }
 
-    /// Poll until `condition` holds, failing the test if it has not held by `timeout`, which is only a backstop against a hang.
-    private func waitUntil(_ condition: @Sendable () async -> Bool, timeout: Duration = .seconds(10), _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-        let deadline = ContinuousClock().now + timeout
-
-        while ContinuousClock().now < deadline {
-            if await condition() {
-                return
+    /// Poll until `condition` holds. There is deliberately no deadline here: on a busy CI host the drain task and these resumptions can wait longer than any short window for a thread, so only the suite's time limit bounds a condition which never holds (XEN-532).
+    private func waitUntil(_ condition: @Sendable () async -> Bool, _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        while await !condition() {
+            do {
+                try await Task.sleep(for: .milliseconds(5))
+            } catch {
+                Issue.record(comment, sourceLocation: sourceLocation)
+                throw error
             }
-            try await Task.sleep(for: .milliseconds(5))
         }
-
-        Issue.record(comment, sourceLocation: sourceLocation)
     }
 
     private func recordingNudge(_ recorder: NudgeRecorder) -> @Sendable (NSFileProviderItemIdentifier) async throws -> Void {

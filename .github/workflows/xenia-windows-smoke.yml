@@ -127,10 +127,10 @@ jobs:
           "CANDIDATE_TAG=$candidateTag" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           Write-Host "Candidate tag: $(if ($candidateTag) { $candidateTag } else { '(none, CI build of main)' })"
 
-      # The CI artifact name carries the ref and sha, so it is matched by pattern.
+      # The CI artifact name carries the ref and sha, so it is matched by pattern. A pattern
+      # that matches nothing still succeeds, so the source run's kind picks the download.
       - name: Download candidate (CI artifact)
-        id: dl_ci
-        continue-on-error: true
+        if: env.CANDIDATE_TAG == ''
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: xenia-files-windows-msi-unsigned-*
@@ -140,7 +140,7 @@ jobs:
           path: ${{ runner.temp }}/smoke/artifact
 
       - name: Download candidate (release artifact)
-        if: steps.dl_ci.outcome != 'success'
+        if: env.CANDIDATE_TAG != ''
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release-windows
