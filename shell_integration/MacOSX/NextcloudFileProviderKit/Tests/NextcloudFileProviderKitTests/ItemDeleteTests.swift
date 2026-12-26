@@ -234,7 +234,11 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
             remoteInterface: remoteInterface,
             dbManager: Self.dbManager
         )
-        Self.dbManager.removeItemMetadata(ocId: folderMetadata.ocId)
+        // Purge the row while the request is on the wire, as the change delivery does.
+        let dbManager = Self.dbManager
+        remoteInterface.deleteCallHandler = {
+            dbManager.removeItemMetadata(ocId: folderMetadata.ocId)
+        }
 
         let error = await folder.delete(dbManager: Self.dbManager)
 
