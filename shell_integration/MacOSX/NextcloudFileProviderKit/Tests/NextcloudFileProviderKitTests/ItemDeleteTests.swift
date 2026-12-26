@@ -209,6 +209,39 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, true)
     }
 
+    /// A change scan can purge the row between resolving the item and the 404 reply.
+    func testDeleteTreatsMissingFolderWithPurgedMetadataAsSuccess() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        remoteInterface.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")
+
+        let remoteFolder = MockRemoteItem(
+            identifier: "purged-folder",
+            name: "purged",
+            remotePath: Self.account.davFilesUrl + "/purged",
+            directory: true,
+            account: Self.account.ncKitAccount,
+            username: Self.account.username,
+            userId: Self.account.id,
+            serverUrl: Self.account.serverUrl
+        )
+        let folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(folderMetadata)
+
+        let folder = Item(
+            metadata: folderMetadata,
+            parentItemIdentifier: .rootContainer,
+            account: Self.account,
+            remoteInterface: remoteInterface,
+            dbManager: Self.dbManager
+        )
+        Self.dbManager.removeItemMetadata(ocId: folderMetadata.ocId)
+
+        let error = await folder.delete(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteInterface.lastDeleteRemotePath, Self.account.davFilesUrl + "/purged")
+    }
+
     func testDeleteTreatsMissingFolderAsSuccessAndMarksDescendantsDeleted() async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         remoteInterface.deleteError = NKError(statusCode: 404, fallbackDescription: "Not Found")

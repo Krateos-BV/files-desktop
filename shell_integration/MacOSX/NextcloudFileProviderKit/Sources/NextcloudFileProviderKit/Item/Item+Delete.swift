@@ -276,6 +276,13 @@ public extension Item {
         let ocId = metadata.ocId
 
         if metadata.directory {
+            // A change scan can report this directory deleted and purge its row while the
+            // DELETE request is still on the wire. A missing row is then the wanted state,
+            // not a failure. A failed lookup returns nil and stays a failure.
+            if let rows = dbManager.itemMetadatas(ocIds: [ocId]), rows[ocId] == nil {
+                return true
+            }
+
             return dbManager.deleteDirectoryAndSubdirectoriesMetadata(ocId: ocId) != nil
         }
 
