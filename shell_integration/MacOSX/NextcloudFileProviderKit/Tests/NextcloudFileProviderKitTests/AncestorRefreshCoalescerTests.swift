@@ -42,6 +42,7 @@ struct AncestorRefreshCoalescerTests {
         Set(ocIds.map { NSFileProviderItemIdentifier(String($0.split(separator: "/")[0])) })
     }
 
+<<<<<<< HEAD
     /// Poll until `condition` holds. There is deliberately no deadline here: on a busy CI host the drain task and these resumptions can wait longer than any short window for a thread, so only the suite's time limit bounds a condition which never holds (XEN-532).
     private func waitUntil(_ condition: @Sendable () async -> Bool, _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         while await !condition() {
@@ -50,14 +51,35 @@ struct AncestorRefreshCoalescerTests {
             } catch {
                 Issue.record(comment, sourceLocation: sourceLocation)
                 throw error
+=======
+    /// The timeout bounds polling. Work may finish while the last sleep runs past the deadline.
+    private func waitUntil(_ condition: @Sendable () async -> Bool, timeout: Duration = .seconds(10), _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        let deadline = ContinuousClock().now + timeout
+
+        while ContinuousClock().now < deadline {
+            if await condition() {
+                return
+>>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
             }
         }
+<<<<<<< HEAD
+=======
+
+        if await condition() {
+            return
+        }
+        Issue.record(comment, sourceLocation: sourceLocation)
+>>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
     }
 
     private func recordingNudge(_ recorder: NudgeRecorder) -> @Sendable (NSFileProviderItemIdentifier) async throws -> Void {
         { identifier in
             await recorder.begin(identifier)
         }
+    }
+
+    @Test func waitUntilChecksTheConditionAtTheDeadline() async throws {
+        try await waitUntil({ true }, timeout: .zero, "An already satisfied condition timed out.")
     }
 
     @Test func eachDomainHasItsOwnCoalescer() {
@@ -250,20 +272,46 @@ struct AncestorRefreshCoalescerTests {
         #expect(await Set(current.nudged) == [Self.containerA, Self.containerB, Self.containerC], "The batch the cancelled drain had claimed must be nudged by the next drain.")
     }
 
-    /// Invalidating an extension must stop its own domain's drain, so the pending batch waits for the next enqueue's drain.
-    @Test func invalidatingTheExtensionStopsItsDomainsDrain() async throws {
-        let cancelled = NudgeRecorder()
-        let current = NudgeRecorder()
-        let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("AncestorRefreshCoalescerTests-\(UUID().uuidString)"), displayName: "Test")
+    @Test(.timeLimit(.minutes(1)))
+    func invalidatingTheExtensionStopsItsDomainsDrain() async throws {
+        let domain = NSFileProviderDomain(
+            identifier: NSFileProviderDomainIdentifier("AncestorRefreshCoalescerTests-\(UUID().uuidString)"),
+            displayName: "Test"
+        )
         let coalescer = AncestorRefreshCoalescer.shared(for: domain.identifier)
         let ext = FileProviderExtension(domain: domain)
+        let (nudges, recorder) = AsyncStream<NSFileProviderItemIdentifier>.makeStream()
+        var received = nudges.makeAsyncIterator()
+        defer { recorder.finish() }
 
-        coalescer.enqueue(ocIds: ["containerA/file1"], ancestors: Self.containers, nudge: recordingNudge(cancelled), log: log)
+        // Hold the first nudge so A stays pending however long invalidate() takes.
+        let (hold, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        let firstDrain: @Sendable (NSFileProviderItemIdentifier) async -> Void = { identifier in
+            #expect(identifier == Self.containerC)
+            recorder.yield(identifier)
+            var iterator = hold.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+        coalescer.enqueue(ocIds: ["containerC/file1"], ancestors: Self.containers, nudge: firstDrain, log: log)
+        try #require(await received.next() == Self.containerC)
+
+        coalescer.enqueue(ocIds: ["containerA/file1"], ancestors: Self.containers, nudge: firstDrain, log: log)
         ext.invalidate()
-        coalescer.enqueue(ocIds: ["containerB/file1"], ancestors: Self.containers, nudge: recordingNudge(current), log: log)
-        try await waitUntil({ await current.count >= 2 }, "The drain started after invalidate() did not nudge the pending batch.")
+        coalescer.enqueue(
+            ocIds: ["containerB/file1"],
+            ancestors: Self.containers,
+            nudge: { identifier in
+                // The cancelled drain can also return its in-flight batch.
+                if identifier != Self.containerC {
+                    recorder.yield(identifier)
+                }
+            },
+            log: log
+        )
 
-        #expect(await cancelled.nudged.isEmpty, "The invalidated instance's drain kept nudging.")
-        #expect(await Set(current.nudged) == [Self.containerA, Self.containerB])
+        let first = try #require(await received.next())
+        let second = try #require(await received.next())
+        #expect(Set([first, second]) == [Self.containerA, Self.containerB])
     }
 }

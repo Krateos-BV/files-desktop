@@ -293,8 +293,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             forItemWithIdentifier: itemIdentifier,
             fileSize: Int64(data.count),
             modificationDate: modificationDate,
-            createDestination: destination.absoluteString,
-            createChecksum: checksum
+            version: (destination.absoluteString, checksum)
         )
         defer { try? kit.removeLocalChunks(remoteChunkStoreFolderName: uploadId) }
         let options = NKRequestOptions(customHeader: ["If-None-Match": "*", "X-Custom": "unchanged"])
@@ -1719,8 +1718,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             forItemWithIdentifier: itemIdentifier,
             fileSize: Int64(data.count),
             modificationDate: staleModificationDate,
-            createDestination: creatingNewFile ? remotePath : nil,
-            createChecksum: staleChecksum
+            version: staleChecksum.map { (remotePath, $0) }
         )
         let staleChunksDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("stale-chunks-\(UUID().uuidString)", isDirectory: true)
@@ -1749,8 +1747,7 @@ final class UploadTests: NextcloudFileProviderKitTestCase {
             forItemWithIdentifier: itemIdentifier,
             fileSize: Int64(data.count),
             modificationDate: newModificationDate,
-            createDestination: creatingNewFile ? remotePath : nil,
-            createChecksum: newChecksum
+            version: newChecksum.map { (remotePath, $0) }
         )
         XCTAssertNotEqual(staleUploadId, newUploadId)
 

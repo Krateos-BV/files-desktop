@@ -1891,6 +1891,7 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         }
     }
 
+<<<<<<< HEAD
     /// Every change batch must be reported on the main actor, trash included.
     ///
     /// Production acknowledges a batch — the soft-delete and hard-remove writes — immediately after
@@ -1943,6 +1944,32 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
             workingSetObserver.finishesDeliveredOnMainThread.contains(false),
             "Working set change batches must be reported on the main actor."
         )
+=======
+    func testTrashChangeEnumerationMatchesNumericTrashIdentifier() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        rootTrashItem.children = [remoteTrashItemA]
+        remoteTrashItemA.identifier = "42"
+        let finderId = "00000042instance"
+        var cached = remoteTrashItemA.toNKTrash().toItemMetadata(account: Self.account)
+        cached.ocId = finderId
+        Self.dbManager.addItemMetadata(cached)
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .trashContainer,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: enumerator)
+        try await observer.enumerateChanges()
+        XCTAssertTrue(observer.deletedItemIdentifiers.isEmpty)
+
+        observer.reset()
+        remoteTrashItemA.identifier = "43"
+        try await observer.enumerateChanges()
+        XCTAssertEqual(observer.deletedItemIdentifiers.map(\.rawValue), [finderId])
+>>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
     }
 
     func testTrashItemEnumerationFailWhenNoTrashInCapabilities() async throws {

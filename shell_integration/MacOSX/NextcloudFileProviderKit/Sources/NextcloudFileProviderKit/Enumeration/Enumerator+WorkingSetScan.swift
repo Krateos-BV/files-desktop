@@ -50,7 +50,10 @@ extension Enumerator {
                 logger.debug("Working-set change buffer not primed for anchor \(anchorKey); deriving changes.", [.account: account])
 
                 let serverChanges = await scanMaterialisedItemsForRemoteChanges()
-                dbManager.workingSetResumeRequest.record(serverChanges.stoppedAtDeadline)
+                let resumes = dbManager.workingSetResumeRequest.record(serverChanges.asksForNextPass, limit: scanLimits.resumeLimit)
+                if serverChanges.asksForNextPass, !resumes {
+                    logger.info("The pass stopped at its listing budget with work left, but as many passes in a row as allowed asked for the next one; the rest waits for the next signal.", [.name: "\(scanLimits.resumeLimit)"])
+                }
                 let localChanges = dbManager.pendingWorkingSetChanges(since: date)
                 // A tombstone which a pass that stopped early could not revive is not a deletion.
                 let unrevived = dbManager.workingSetScanProgress.unrevived
@@ -139,8 +142,8 @@ extension Enumerator {
     /// system issues no folder enumeration while a change enumeration is outstanding, so a long pass
     /// freezes Finder. The chain of first descents down from the root is still taken, so each
     /// pass completes one chain and the set of unreconciled directories shrinks. The
-    /// unfinished chains are not recorded, so the next pass, asked for once this one's batches are
-    /// acknowledged, resumes there. Such a pass cannot tell a deletion from a move into a part it did
+    /// unfinished chains are not recorded, so the next pass, which this one asks for while work
+    /// is left, resumes there. Such a pass cannot tell a deletion from a move into a part it did
     /// not reach, so it revives the tombstones it wrote and forgets the directories which wrote them,
     /// and a later pass decides. It reports deleted an item whose row was a tombstone before the
     /// listing, because its deletion was concluded earlier, and an item missing since a pass before
@@ -157,7 +160,7 @@ extension Enumerator {
     ///
     /// - Returns: The discovered creations and updates (combined into `updated`), the items that
     ///   were marked deleted, whether any required database rows could not be read, how many
-    ///   directories could not be listed, whether the pass stopped at its listing budget, and which
+    ///   directories could not be listed, whether the pass asks for the next one, and which
     ///   directory states to record or forget. For each item ID, `predecessors` lists the item IDs
     ///   to report first so File Provider sees the move or conflict-copy rename that frees the destination.
     ///
@@ -166,7 +169,7 @@ extension Enumerator {
         deleted: [SendableItemMetadata],
         storeUnreadable: Bool,
         failedListingCount: Int,
-        stoppedAtDeadline: Bool,
+        asksForNextPass: Bool,
         reconciled: [String: String],
         forgotten: Set<String>,
         predecessors: [String: Set<String>]
@@ -193,7 +196,7 @@ extension Enumerator {
             scannedRemoteStates: dbManager.scannedRemoteStates() ?? [:],
             deadline: ContinuousClock.now + scanLimits.listingBudget
         )
-        (state.pass, state.coveredBefore, state.deletionCandidates, state.unrevivedCandidates) = dbManager.workingSetScanProgress.begin()
+        (state.pass, state.coveredBefore, state.listedStatesBefore, state.deletionCandidates, state.unrevivedCandidates) = dbManager.workingSetScanProgress.begin()
         state.pendingUploads = pendingUploads
 
         let rootMetadata = dbManager.itemMetadata(ocId: NSFileProviderItemIdentifier.rootContainer.rawValue)
@@ -211,6 +214,7 @@ extension Enumerator {
 
         var deletionCandidates: [String: Int] = [:]
         var unrevived = state.unrevivedCandidates
+        var asksForNextPass = false
 
         if state.stoppedAtDeadline {
             // A tombstone missing since before the pass since which the whole tree is covered is decided: had it moved, a listing since would have returned it.
@@ -218,18 +222,20 @@ extension Enumerator {
             let settledOcIds = Set(state.missing.map(\.ocId).filter { (state.deletionCandidates[$0] ?? state.pass) < treeCoveredSince })
             let decidedOcIds = state.alreadyDeletedOcIds.union(settledOcIds)
             let undecided = state.missing.filter { !decidedOcIds.contains($0.ocId) }
-            // A tombstone whose name a live item with another identifier took is not revived, as two items would share one path. It is reported deleted, and its row stays as a candidate's, so a later pass which finds it moved keeps its local state. A directory the listing parked to give its name to another is looked up by that name.
+
+            // Report the original item as deleted when another ID occupies its path.
+            // For a parked folder, check the name it had before parking.
             let replacedOcIds = Set(undecided.filter { missing in
                 !state.survivingOcIds.contains(missing.ocId)
                     && dbManager.liveItemOccupies(serverUrl: missing.serverUrl, fileName: missing.fileNameBeforeParking, otherThan: missing.ocId) == true
             }.map(\.ocId))
 
             if !undecided.isEmpty {
-                logger.info("Reviving the tombstones of a pass which stopped early; a later pass decides what was deleted.", [.name: "\(undecided.count - replacedOcIds.count)"])
-                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds)
-                if dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
-                    unrevived.subtract(revivableOcIds)
-                } else {
+                // If the replacement also disappears, both rows can be marked deleted at the same path.
+                // Excluding `unrevived` restores only the replacement and keeps the original marked deleted.
+                let revivableOcIds = Set(undecided.map(\.ocId)).subtracting(replacedOcIds).subtracting(unrevived)
+                logger.info("Restoring items missing from an incomplete scan.", [.name: "\(revivableOcIds.count)"])
+                if !dbManager.reviveTombstones(ocIds: Array(revivableOcIds)) {
                     unrevived.formUnion(revivableOcIds)
                 }
                 unrevived.formUnion(replacedOcIds)
@@ -244,11 +250,24 @@ extension Enumerator {
                 deletionCandidates[missing.ocId] = state.deletionCandidates[missing.ocId] ?? state.pass
             }
             unrevived.formIntersection(deletionCandidates.keys)
+            // Some directories are listed on every pass, as on an external storage, so a pass can stop early with nothing left for the next. It asks for one while the tree is not covered, or a candidate waits for a later pass to decide it: its row is live or its tombstone stands. Any other candidate was settled elsewhere, as when its folder was deleted; an unreadable store counts as waiting.
+            if treeCoveredSince == 0 {
+                asksForNextPass = true
+            } else if !deletionCandidates.isEmpty {
+                let candidateRows = dbManager.itemMetadatas(ocIds: Array(deletionCandidates.keys))
+                asksForNextPass = deletionCandidates.keys.contains { ocId in
+                    unrevived.contains(ocId) || (candidateRows.map { $0[ocId]?.deleted == false } ?? true)
+                }
+            }
+        } else if state.failedCount > 0 {
+            // A candidate may have moved into the part a failed listing left out, so the pass keeps the record for a pass which decides, without the candidates it met alive.
+            deletionCandidates = state.deletionCandidates.filter { !state.survivingOcIds.contains($0.key) }
+            unrevived.formIntersection(deletionCandidates.keys)
         }
 
         var deletions = expandMissingDirectories(state: &state)
         dbManager.workingSetScanProgress.end(
-            coverage: state.coverage, deletionCandidates: deletionCandidates, unrevived: unrevived, stoppedEarly: state.stoppedAtDeadline
+            coverage: state.coverage, listedStates: state.listedStates, deletionCandidates: deletionCandidates, unrevived: unrevived, keepsRecord: state.stoppedAtDeadline || state.failedCount > 0
         )
 
         // Deduplicate the discovered new/updated metadata by ocId, preserving order; the root row is the system's, not ours to report.
@@ -295,7 +314,7 @@ extension Enumerator {
             deleted: deletions,
             storeUnreadable: storeUnreadable,
             failedListingCount: state.failedCount,
-            stoppedAtDeadline: state.stoppedAtDeadline,
+            asksForNextPass: asksForNextPass,
             reconciled: state.reconciled,
             forgotten: state.forgotten,
             predecessors: state.predecessors
@@ -355,7 +374,7 @@ extension Enumerator {
         guard !spent else {
             logger.debug("Not starting another listing in this pass; the listing budget is spent.", [.url: remotePath])
             state.stoppedAtDeadline = true
-            state.coverage[ocId] = state.coveredBefore[ocId] ?? 0
+            state.keepEarlierCoverage(of: ocId, remoteStateAsListed: remoteStateAsListed)
             return false
         }
 
@@ -401,7 +420,7 @@ extension Enumerator {
         if readResult.error?.errorCode == 404, !isRoot {
             // The parent listed the directory in this pass, so the answer is not taken for a deletion: the next pass lists the parent again, which settles whether the directory is gone.
             logger.debug("Directory listed by its parent is not found; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
@@ -414,7 +433,7 @@ extension Enumerator {
                 [.error: readError, .url: remotePath]
             )
             state.failedCount += 1
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
@@ -438,7 +457,7 @@ extension Enumerator {
         else {
             logger.error("Directory listing did not return the directory; the directory and its ancestors are scanned again on the next pass.", [.url: remotePath])
             state.failedCount += 1
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
             return false
         }
 
@@ -449,7 +468,7 @@ extension Enumerator {
 
         var subtreeReconciled = !firstReadWasStale && !changes.hasDeferredRemoteChanges
         if !subtreeReconciled {
-            state.forget(ocId, ancestors: ancestorOcIds)
+            state.forget(ocId, remoteStateAsListed: remoteStateAsListed, ancestors: ancestorOcIds)
         }
 
         var toDescend: [SendableItemMetadata] = []
@@ -504,6 +523,7 @@ extension Enumerator {
 
         // A descended child not covered in this pass leaves its parent covered no more recently than that child.
         state.coverage[ocId] = toDescend.reduce(state.pass) { min($0, state.coverage[$1.ocId] ?? 0) }
+        state.listedStates[ocId] = remoteStateAsListed
 
         if subtreeReconciled, let remoteStateAsListed {
             state.reconciled[ocId] = remoteStateAsListed

@@ -45,9 +45,12 @@ bool WindowShortcutFilter::eventFilter(QObject *watched, QEvent *event)
     }
 
     const auto keyEvent = dynamic_cast<QKeyEvent *>(event);
+<<<<<<< HEAD
     if (!keyEvent) {
         return false;
     }
+=======
+>>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
     if (keyEvent->matches(QKeySequence::Preferences) && (watched->isWidgetType() || watched->isWindowType())) {
         Q_EMIT settingsRequested();
         return true;
