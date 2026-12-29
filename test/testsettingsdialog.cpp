@@ -300,7 +300,7 @@ private Q_SLOTS:
         QVERIFY(!banner->isHidden());
         QVERIFY(!icon->pixmap().isNull());
         QVERIFY(note->openExternalLinks());
-        QVERIFY(note->text().contains(u"/desktop/autostart.html\""_s));
+        QVERIFY(!note->text().contains(u"<a "_s));
 #else
         QVERIFY(banner->isHidden());
 #endif

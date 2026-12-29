@@ -67,10 +67,7 @@ GeneralSettings::GeneralSettings(QWidget *parent)
     auto autostartNote = tr("Your system may still start %1 automatically, for example through D-Bus activation or a "
                             "systemd user service.")
                              .arg(Theme::instance()->appNameGUI());
-    if (const auto helpUrl = Theme::instance()->helpUrl(); !helpUrl.isEmpty()) {
-        const auto autostartHelpUrl = QUrl(helpUrl).resolved(QUrl(QStringLiteral("autostart.html"))).toString();
-        autostartNote += QStringLiteral(" <a href=\"%1\">%2</a>").arg(autostartHelpUrl, tr("Learn more"));
-    }
+    // Upstream links to autostart.html next to its help URL. Xenia has no such page, so there is no link.
     _ui->autostartLinuxNoteLabel->setText(autostartNote);
     _ui->autostartLinuxNoteBanner->setHidden(_ui->autostartCheckBox->isChecked());
     connect(_ui->autostartCheckBox, &QAbstractButton::toggled, _ui->autostartLinuxNoteBanner, &QWidget::setHidden);
