@@ -269,6 +269,9 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
             userId: Self.account.id,
             serverUrl: Self.account.serverUrl
         )
+        // The source check before the DELETE must still find the folder, so that the request goes out.
+        rootItem.children = [remoteFolder]
+        remoteFolder.parent = rootItem
         let folderMetadata = remoteFolder.toItemMetadata(account: Self.account)
         Self.dbManager.addItemMetadata(folderMetadata)
 

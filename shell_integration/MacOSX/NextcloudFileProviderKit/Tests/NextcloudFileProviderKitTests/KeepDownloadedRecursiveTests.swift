@@ -267,6 +267,7 @@ final class KeepDownloadedRecursiveTests: NextcloudFileProviderKitTestCase {
     }
 
     func testUnreadableChildrenLeaveAllPinnedAncestorsIntact() throws {
+        expectLoggedErrors()
         let manager = DatabaseTestSuites.makeManager(account: Self.account)
         var folder = DatabaseTestSuites.makeFile(ocId: "folder", fileName: "folder")
         folder.directory = true
