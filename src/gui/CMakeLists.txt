@@ -971,7 +971,8 @@ if(BUILD_OWNCLOUD_OSX_BUNDLE AND NOT BUILD_LIBRARIES_ONLY)
         # The cmd binary is the one whose build-tree RPATH lets macdeployqt resolve
         # @rpath/lib<executable>sync.0.dylib and copy the sync libraries into
         # Contents/Frameworks. Without it the app fails to launch (XEN-343).
-        "-executable=$<TARGET_FILE_DIR:nextcloud>/${cmd_NAME}"
+        # DEPLOY_CMD_EXECUTABLE is empty when the command-line client is not built.
+        ${DEPLOY_CMD_EXECUTABLE}
         "-libpath=${MACDEPLOYQT_LIB_DIR}"
         "-libpath=${BIN_OUTPUT_DIRECTORY}"
         ${NO_STRIP}
