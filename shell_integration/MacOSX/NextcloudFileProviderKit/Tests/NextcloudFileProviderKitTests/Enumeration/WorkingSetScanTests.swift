@@ -1605,7 +1605,7 @@ struct WorkingSetScanTests {
 
         let partial = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
         let pending = try await passesInARow(2, from: anchor, limits: partial)
-        try #require(pending.passes.map { $0.paths } == [["", "/a"], ["", "/b"]])
+        try #require(pending.passes.map(\.paths) == [["", "/a"], ["", "/b"]])
         #expect(pending.passes.allSatisfy { !$0.deleted.contains("f") })
         #expect(pending.asked == [true, true])
 
@@ -1640,14 +1640,14 @@ struct WorkingSetScanTests {
         // With a zero budget each pass lists just the least recently covered folder.
         let limits = WorkingSetScanLimits(listingBudget: .zero, resumeDelay: .zero)
         let first = try await passesInARow(2, from: anchor, limits: limits)
-        try #require(first.passes.map { $0.paths } == [["", "/p"], ["", "/s"]])
+        try #require(first.passes.map(\.paths) == [["", "/p"], ["", "/s"]])
         #expect(first.passes.allSatisfy { !$0.deleted.contains("f") })
         #expect(first.asked == [true, true])
 
         // When p is listed again, s has changed. Listing s restores coverage but only the next listing of p can decide the deletion.
         s.bumpVersion()
         let resumed = try await passesInARow(3, from: #require(first.passes.last?.anchor), limits: limits)
-        #expect(resumed.passes.map { $0.paths } == [["", "/p"], ["", "/s"], ["", "/p"]])
+        #expect(resumed.passes.map(\.paths) == [["", "/p"], ["", "/s"], ["", "/p"]])
         #expect(resumed.passes.map { $0.deleted.contains("f") } == [false, false, true])
         #expect(resumed.asked == [true, true, false])
     }

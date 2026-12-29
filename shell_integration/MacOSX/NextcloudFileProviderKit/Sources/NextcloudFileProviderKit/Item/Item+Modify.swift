@@ -387,7 +387,9 @@ public extension Item {
               root.uri == dav
         else { return false }
         return (root.children ?? []).allSatisfy { child in
-            if child.kind == .comment { return true }
+            if child.kind == .comment {
+                return true
+            }
             return child.kind == .text && child.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
         }
     }
