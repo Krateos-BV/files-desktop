@@ -541,21 +541,9 @@ private Q_SLOTS:
         // when the signal is emitted: by the time wait() returns, the event loop may already have
         // delivered the fake search replies, so reading the state afterwards would race again.
         QSignalSpy searchInProgressChanged(model.data(), &OCC::UnifiedSearchResultsListModel::isSearchInProgressChanged);
-<<<<<<< HEAD
-        QList<bool> searchInProgressAtEmission;
-        const auto recorder = connect(model.data(), &OCC::UnifiedSearchResultsListModel::isSearchInProgressChanged, this, [this, &searchInProgressAtEmission] {
-            searchInProgressAtEmission.append(model->isSearchInProgress());
-        });
-        const auto signalled = searchInProgressChanged.wait();
-        disconnect(recorder);
-        QVERIFY(signalled);
-        QVERIFY(!searchInProgressAtEmission.isEmpty());
-        QVERIFY(searchInProgressAtEmission.first());
-=======
         QTRY_VERIFY(!replies.isEmpty());
         QVERIFY(model->isSearchInProgress());
         QVERIFY(!searchInProgressChanged.isEmpty());
->>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
 
         searchInProgressChanged.clear();
         model->setSearchTerm(QString());

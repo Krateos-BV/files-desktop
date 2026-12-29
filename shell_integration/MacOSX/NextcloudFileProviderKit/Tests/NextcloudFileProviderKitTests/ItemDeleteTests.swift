@@ -374,12 +374,8 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(Self.dbManager.itemMetadata(ocId: itemMetadata.ocId)?.deleted, true)
     }
 
-<<<<<<< HEAD
-    func testTrashPurgeDoesNotTreatFallback404AsSuccessAfterListingFailure() async {
-        expectLoggedErrors()
-=======
     func testTrashPurgeDoesNotDeleteReplacementWhenListingFails() async {
->>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
+        expectLoggedErrors()
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         remoteInterface.trashListingError = NKError(statusCode: 404, fallbackDescription: "Not Found")
         let replacement = MockRemoteItem(
@@ -673,12 +669,8 @@ final class ItemDeleteTests: NextcloudFileProviderKitTestCase {
         Self.dbManager.recreateTablesForTesting()
     }
 
-<<<<<<< HEAD
-    func testFailedDeleteKeepsIncompleteChunkUpload() async throws {
-        expectLoggedErrors()
-=======
     func testRejectedDeleteKeepsIncompleteChunkUpload() async throws {
->>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
+        expectLoggedErrors()
         let remoteInterface = MockRemoteInterface(
             account: Self.account,
             rootItem: rootItem,

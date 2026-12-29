@@ -42,7 +42,6 @@ struct AncestorRefreshCoalescerTests {
         Set(ocIds.map { NSFileProviderItemIdentifier(String($0.split(separator: "/")[0])) })
     }
 
-<<<<<<< HEAD
     /// Poll until `condition` holds. There is deliberately no deadline here: on a busy CI host the drain task and these resumptions can wait longer than any short window for a thread, so only the suite's time limit bounds a condition which never holds (XEN-532).
     private func waitUntil(_ condition: @Sendable () async -> Bool, _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         while await !condition() {
@@ -51,35 +50,14 @@ struct AncestorRefreshCoalescerTests {
             } catch {
                 Issue.record(comment, sourceLocation: sourceLocation)
                 throw error
-=======
-    /// The timeout bounds polling. Work may finish while the last sleep runs past the deadline.
-    private func waitUntil(_ condition: @Sendable () async -> Bool, timeout: Duration = .seconds(10), _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-        let deadline = ContinuousClock().now + timeout
-
-        while ContinuousClock().now < deadline {
-            if await condition() {
-                return
->>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
             }
         }
-<<<<<<< HEAD
-=======
-
-        if await condition() {
-            return
-        }
-        Issue.record(comment, sourceLocation: sourceLocation)
->>>>>>> d0aa785de8a2605d56f732ba8516705cbd91a183
     }
 
     private func recordingNudge(_ recorder: NudgeRecorder) -> @Sendable (NSFileProviderItemIdentifier) async throws -> Void {
         { identifier in
             await recorder.begin(identifier)
         }
-    }
-
-    @Test func waitUntilChecksTheConditionAtTheDeadline() async throws {
-        try await waitUntil({ true }, timeout: .zero, "An already satisfied condition timed out.")
     }
 
     @Test func eachDomainHasItsOwnCoalescer() {

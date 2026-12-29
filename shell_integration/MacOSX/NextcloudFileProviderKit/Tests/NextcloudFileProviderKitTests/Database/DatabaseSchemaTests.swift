@@ -102,6 +102,7 @@ extension DatabaseTestSuites {
                 #expect(deliveryColumns.contains("revision"))
                 #expect(hasTrigger)
                 #expect(hasPendingTable)
+                #expect(try db.indexes(on: "itemMetadata").contains { $0.name == "itemMetadata_evictableFiles_on_serverUrl" })
             }
         }
 
