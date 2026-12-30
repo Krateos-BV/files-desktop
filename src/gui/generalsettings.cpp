@@ -28,6 +28,8 @@
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
+#include <QStyle>
+#include <QUrl>
 
 namespace OCC {
 
@@ -60,6 +62,16 @@ GeneralSettings::GeneralSettings(QWidget *parent)
         connect(_ui->autostartCheckBox, &QAbstractButton::toggled, this, &GeneralSettings::slotToggleLaunchOnStartup);
         _ui->autostartCheckBox->setChecked(Utility::hasLaunchOnStartup(Theme::instance()->appName()));
     }
+
+#ifdef Q_OS_LINUX
+    auto autostartNote = tr("Your system may still start %1 automatically, for example through D-Bus activation or a "
+                            "systemd user service.")
+                             .arg(Theme::instance()->appNameGUI());
+    // Upstream links to autostart.html next to its help URL. Xenia has no such page, so there is no link.
+    _ui->autostartLinuxNoteLabel->setText(autostartNote);
+    _ui->autostartLinuxNoteBanner->setHidden(_ui->autostartCheckBox->isChecked());
+    connect(_ui->autostartCheckBox, &QAbstractButton::toggled, _ui->autostartLinuxNoteBanner, &QWidget::setHidden);
+#endif
 
     loadMiscSettings();
 
@@ -326,6 +338,12 @@ void GeneralSettings::customizeStyle()
     // zero the rest. Done after apply() so it is not overwritten.
     const auto rowLeftMargin = _ui->fileProviderRow->contentsMargins().left();
     _ui->fileProviderDescriptionRow->setContentsMargins(rowLeftMargin, 0, 0, 0);
+
+#ifdef Q_OS_LINUX
+    const auto iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this);
+    const auto warningIcon = Theme::createColorAwareIcon(QStringLiteral(":/client/theme/black/warning.svg"));
+    _ui->autostartLinuxNoteIcon->setPixmap(warningIcon.pixmap(iconSize, iconSize));
+#endif
 }
 
 } // namespace OCC

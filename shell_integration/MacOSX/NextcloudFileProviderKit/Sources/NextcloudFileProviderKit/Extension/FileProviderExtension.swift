@@ -84,7 +84,7 @@ import OSLog
     ///
     private(set) var setupGeneration = 0
 
-    // Waiters parked in `awaitAccount(…)` until `ncAccount` is published.
+    // Waiters parked in `awaitAccount(…)` until `ncAccount` and `dbManager` are published.
     let accountReadyLock = NSLock()
     private(set) var accountReadyWaiters = [UUID: CheckedContinuation<Void, Never>]()
 
@@ -326,7 +326,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not fetching contents for item because database is unavailable.", [.item: itemIdentifier])
             insertErrorAction(actionId)
-            return (nil, nil, NSFileProviderError(.cannotSynchronize))
+            return (nil, nil, NSFileProviderError(.notAuthenticated))
         }
 
         let item: Item
@@ -397,7 +397,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not creating item because database is unavailable.", [.item: itemTemplate.itemIdentifier])
             insertErrorAction(actionId)
-            completionHandler(itemTemplate, [], false, NSFileProviderError(.cannotSynchronize))
+            completionHandler(itemTemplate, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -482,7 +482,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not modifying item because the database is unavailable.")
             insertErrorAction(actionId)
-            completionHandler(item, [], false, NSFileProviderError(.cannotSynchronize))
+            completionHandler(item, [], false, NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -610,7 +610,7 @@ import OSLog
         guard let dbManager else {
             logger.debug("Not deleting item because database unavailable.", [.item: identifier])
             insertErrorAction(actionId)
-            completionHandler(NSFileProviderError(.cannotSynchronize))
+            completionHandler(NSFileProviderError(.notAuthenticated))
             return Progress()
         }
 
@@ -634,7 +634,7 @@ import OSLog
             }
 
             logger.debug("Found item for identifier.", [.item: identifier, .name: item.filename])
-            let error = await item.delete(domain: domain, ignoredFiles: ignoredFiles, dbManager: dbManager)
+            let error = await item.delete(domain: domain, progress: progress, ignoredFiles: ignoredFiles, dbManager: dbManager)
 
             if error != nil {
                 insertErrorAction(actionId)
@@ -668,7 +668,7 @@ import OSLog
 
         guard let dbManager else {
             logger.debug("Not providing enumerator for item because database is unavailable.", [.item: containerItemIdentifier])
-            throw NSFileProviderError(.cannotSynchronize)
+            throw NSFileProviderError(.notAuthenticated)
         }
 
         return try Enumerator(
@@ -886,7 +886,7 @@ import OSLog
 
         setupLock.lock()
 
-        if account == ncAccount || account == pendingAccount {
+        if account.preservingAccountKey(from: config) == ncAccount || account == pendingAccount {
             setupLock.unlock()
             logger.info("Cancelling domain account setup because of receiving the same account information repeatedly.")
             completionHandler?(nil)
@@ -941,13 +941,22 @@ import OSLog
             return .missingAccountInformation
         }
 
-        guard keychain.savePassword(account.password, for: account.username) else {
+        // Two legacy domains can have the same login-derived key in the shared session store.
+        if let session = ncKit.nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount) {
+            guard session.userId.utf8.elementsEqual(account.id.utf8),
+                  session.urlBase.utf8.elementsEqual(account.serverUrl.utf8)
+            else {
+                logger.error("The active session belongs to a different DAV account.")
+                return .invalidCredentials
+            }
+        }
+
+        // A failed write keeps a published account in place, but must not leave the extension without any account.
+        guard keychain.savePassword(account.password, for: account.username) || ncAccount == nil else {
             return .credentialStorageUnavailable
         }
 
-        config.serverUrl = account.serverUrl
-        config.user = account.username
-        config.userId = account.id
+        config.saveAccount(account)
         createUploadJournalCleanup.setDatabase(nil)
         ncKit.appendSession(account: account, userAgent: userAgent)
         ncAccount = account
@@ -1029,6 +1038,7 @@ import OSLog
                 logger.info("Successfully authenticated.")
         }
 
+        let account = account.preservingAccountKey(from: config)
         // Opening the database may import or migrate it, so it happens off the main actor.
         let databaseManager: FilesDatabaseManager
 
@@ -1076,7 +1086,7 @@ import OSLog
     }
 
     ///
-    /// The domain account, waiting up to `timeoutNanoseconds` for setup to publish it.
+    /// The domain account, waiting up to `timeoutNanoseconds` for setup to publish it and its database.
     ///
     /// - Throws: `NSFileProviderError(.notAuthenticated)` when no account arrives within
     ///   `timeoutNanoseconds`, or `CancellationError` when the waiting task is cancelled.
@@ -1086,7 +1096,7 @@ import OSLog
         onWaiting: @Sendable () -> Void = {}
     ) async throws -> Account {
         try Task.checkCancellation()
-        if let ncAccount {
+        if let ncAccount, dbManager != nil {
             return ncAccount
         }
 
@@ -1100,8 +1110,8 @@ import OSLog
                 accountReadyWaiters[token] = continuation
                 accountReadyLock.unlock()
 
-                // The account may have been published between the check above and the enqueue.
-                if ncAccount != nil || Task.isCancelled {
+                // Setup may have finished between the check above and the enqueue.
+                if (ncAccount != nil && dbManager != nil) || Task.isCancelled {
                     resumeAccountWaiter(token)
                     return
                 }
@@ -1142,7 +1152,7 @@ import OSLog
 
     ///
     /// Release everything parked in ``awaitAccount(timeoutNanoseconds:)`` once setup has published
-    /// ``ncAccount``.
+    /// ``ncAccount`` and ``dbManager``.
     ///
     func signalAccountReady() {
         accountReadyLock.lock()

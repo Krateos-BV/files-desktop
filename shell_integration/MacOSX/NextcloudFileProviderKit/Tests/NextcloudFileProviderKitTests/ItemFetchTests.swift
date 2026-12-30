@@ -211,7 +211,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         expectLoggedErrors()
         let (item, remote, file) = makeFetchItem()
         defer { removeDownloadedContents(remoteInterface: remote) }
-        let uploading = try XCTUnwrap(Self.dbManager.setStatusForItemMetadata(item.metadata, status: .uploading))
+        let uploading = try XCTUnwrap(try Self.dbManager.beginContentUpload(ocId: item.metadata.ocId, destinationURL: item.metadata.remotePath(), baseVersion: Data(item.metadata.etag.utf8)))
         let abandoned = try XCTUnwrap(Self.dbManager.recordUploadFailure(
             uploading,
             errorDescription: "The server reply was lost.",
@@ -1425,12 +1425,12 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         )
         XCTAssertNotNil(modified)
         XCTAssertEqual((modificationError as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: directory.identifier))
+        XCTAssertTrue(try Self.dbManager.excludedFromSyncMarkerExists(ocId: directory.identifier))
 
         let deletionError = await package.delete(dbManager: Self.dbManager)
 
         XCTAssertNil(deletionError)
-        XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: directory.identifier))
+        XCTAssertFalse(try Self.dbManager.excludedFromSyncMarkerExists(ocId: directory.identifier))
         XCTAssertTrue(try XCTUnwrap(Self.dbManager.itemMetadata(ocId: directory.identifier)).deleted)
         for child in directory.children {
             XCTAssertTrue(try XCTUnwrap(Self.dbManager.itemMetadata(ocId: child.identifier)).deleted)
@@ -1683,7 +1683,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             do {
                 XCTAssertTrue(dbManager.beginItemModification(ocId: itemId))
                 defer { dbManager.endItemModification(ocId: itemId) }
-                let activeUpload = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+                let activeUpload = try XCTUnwrap(try dbManager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
 
                 let (url, _, error) = await item.fetchContents(dbManager: dbManager)
 
@@ -1786,7 +1786,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         let original = child.toNKFile().toItemMetadata()
         let dbManager = Self.dbManager
         dbManager.addItemMetadata(original)
-        let attempt = try XCTUnwrap(dbManager.setStatusForItemMetadata(original, status: .uploading))
+        let attempt = try XCTUnwrap(try dbManager.beginContentUpload(ocId: original.ocId, destinationURL: original.remotePath(), baseVersion: Data(original.etag.utf8)))
         let newBytes = Data("Newer contents".utf8)
         let newETag = "newer-etag"
         let originalDirectoryPath = directory.remotePath
@@ -1794,18 +1794,15 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         remoteInterface.enumerateHandler = { [weak remoteInterface] in
             guard let remoteInterface else { return }
             if remoteInterface.readOperationCount == 1 {
-                do {
-                    _ = try dbManager.recordSuccessfulUpload(
-                        attempt,
-                        remotePath: original.remotePath(),
-                        uploadedOcId: original.ocId,
-                        etag: newETag,
-                        modificationDate: Date(),
-                        size: Int64(newBytes.count)
-                    )
-                } catch {
-                    XCTFail("Could not finish the upload while the listing was in flight: \(error)")
-                }
+                let completed = dbManager.recordSuccessfulUpload(
+                    attempt,
+                    remotePath: original.remotePath(),
+                    uploadedOcId: original.ocId,
+                    etag: newETag,
+                    modificationDate: Date(),
+                    size: Int64(newBytes.count)
+                )
+                XCTAssertEqual(completed?.etag, newETag)
             } else if directoryMoves {
                 let (_, _, moveError) = await remoteInterface.move(
                     remotePathSource: originalDirectoryPath,

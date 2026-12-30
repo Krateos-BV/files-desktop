@@ -253,6 +253,18 @@ enum DatabaseSchema {
             }
         }
 
+        // Upstream added this index inside `v1_initial`, which stores created by earlier releases of this fork have already applied.
+        migrator.registerMigration("v3_evictable_files_index") { db in
+            // Serves the lookup of removable files in and below a directory, which runs for every directory item handed to the system.
+            try db.create(
+                index: "itemMetadata_evictableFiles_on_serverUrl",
+                on: ItemMetadataRecord.databaseTableName,
+                columns: ["normalizedServerUrl"],
+                options: [.ifNotExists],
+                condition: ItemMetadataRecord.isEvictableFile
+            )
+        }
+
         return migrator
     }
 }

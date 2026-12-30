@@ -1945,6 +1945,32 @@ final class EnumeratorTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testTrashChangeEnumerationMatchesNumericTrashIdentifier() async throws {
+        let remote = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        rootTrashItem.children = [remoteTrashItemA]
+        remoteTrashItemA.identifier = "42"
+        let finderId = "00000042instance"
+        var cached = remoteTrashItemA.toNKTrash().toItemMetadata(account: Self.account)
+        cached.ocId = finderId
+        Self.dbManager.addItemMetadata(cached)
+
+        let enumerator = try Enumerator(
+            enumeratedItemIdentifier: .trashContainer,
+            account: Self.account,
+            remoteInterface: remote,
+            dbManager: Self.dbManager,
+            log: FileProviderLogMock()
+        )
+        let observer = MockChangeObserver(enumerator: enumerator)
+        try await observer.enumerateChanges()
+        XCTAssertTrue(observer.deletedItemIdentifiers.isEmpty)
+
+        observer.reset()
+        remoteTrashItemA.identifier = "43"
+        try await observer.enumerateChanges()
+        XCTAssertEqual(observer.deletedItemIdentifiers.map(\.rawValue), [finderId])
+    }
+
     func testTrashItemEnumerationFailWhenNoTrashInCapabilities() async throws {
         expectLoggedErrors()
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
